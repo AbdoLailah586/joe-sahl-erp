@@ -1,0 +1,514 @@
+import { NextRequest, NextResponse } from "next/server";
+import { and, desc, eq, gte, lte } from "drizzle-orm";
+import { db } from "@/db";
+import {
+  invoices,
+  invoiceItems,
+  items,
+  categories,
+  warehouses,
+  warehouseStock,
+  treasuries,
+  treasuryTransactions,
+  vouchers,
+  expenseCategories,
+  accounts,
+  users,
+  stockLedger,
+  stockBatches,
+  stocktakes,
+  stockAdjustments,
+} from "@/db/schema";
+import { getAuthContext } from "@/lib/auth";
+import {
+  canAccessPage,
+  canViewCosts,
+  forbiddenResponse,
+  isTreasuryAllowed,
+  isWarehouseAllowed,
+  unauthorizedResponse,
+} from "@/lib/rbac";
+import { round2 } from "@/lib/accounting";
+
+export async function GET(req: NextRequest) {
+  const ctx = await getAuthContext();
+  if (!ctx) return unauthorizedResponse();
+  if (!canAccessPage(ctx, "reports") && !canAccessPage(ctx, "dashboard") && !canAccessPage(ctx, "items")) {
+    return forbiddenResponse();
+  }
+
+  const report = req.nextUrl.searchParams.get("report") || "daily"; // daily | sales_analysis | inventory_value | pnl | cashflow_cogs | overview
+  const fromParam = req.nextUrl.searchParams.get("from");
+  const toParam = req.nextUrl.searchParams.get("to");
+  const warehouseId = req.nextUrl.searchParams.get("warehouseId") || "all";
+  const treasuryId = req.nextUrl.searchParams.get("treasuryId") || "all";
+  const groupBy = req.nextUrl.searchParams.get("groupBy") || "item"; // warehouse | item | category | account | sales_rep | cashier | payment_mode
+  const valuationBasis = req.nextUrl.searchParams.get("basis") || "weighted_avg"; // weighted_avg | last_purchase
+  const asOfDateParam = req.nextUrl.searchParams.get("asOfDate");
+
+  const now = new Date();
+  const defaultFrom =
+    report === "daily"
+      ? new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0)
+      : new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0);
+  const startDate = fromParam ? new Date(`${fromParam}T00:00:00`) : defaultFrom;
+  const endDate = toParam ? new Date(`${toParam}T23:59:59`) : new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
+  const showCosts = canViewCosts(ctx);
+
+  // 1. Warehouse Stock Valuation (Videos 1 & 13)
+  if (report === "inventory_value") {
+    const [allItems, allStocks, allCats, allWhs, ledgerRows] = await Promise.all([
+      db.select().from(items).where(eq(items.isActive, true)),
+      db.select().from(warehouseStock),
+      db.select().from(categories),
+      db.select().from(warehouses),
+      asOfDateParam
+        ? db.select().from(stockLedger).where(lte(stockLedger.movementDate, new Date(`${asOfDateParam}T23:59:59`)))
+        : Promise.resolve([]),
+    ]);
+
+    const catMap = new Map(allCats.map((c) => [c.id, c.nameAr]));
+    const qtyMap = new Map<string, number>();
+
+    if (asOfDateParam) {
+      for (const l of ledgerRows) {
+        if (!isWarehouseAllowed(ctx, l.warehouseId)) continue;
+        if (warehouseId !== "all" && l.warehouseId !== warehouseId) continue;
+        qtyMap.set(l.itemId, (qtyMap.get(l.itemId) ?? 0) + Number(l.qtyIn) - Number(l.qtyOut));
+      }
+    } else {
+      for (const s of allStocks) {
+        if (!isWarehouseAllowed(ctx, s.warehouseId)) continue;
+        if (warehouseId !== "all" && s.warehouseId !== warehouseId) continue;
+        qtyMap.set(s.itemId, (qtyMap.get(s.itemId) ?? 0) + Number(s.quantity));
+      }
+    }
+
+    let grandTotalBuy = 0;
+    let grandTotalSell = 0;
+    let grandTotalQty = 0;
+
+    const rows = allItems
+      .map((it) => {
+        const qty = Math.max(0, qtyMap.get(it.id) ?? 0);
+        const unitBuy =
+          valuationBasis === "last_purchase" ? Number(it.lastPurchasePrice) : Number(it.weightedAvgCost);
+        const unitSell = Number(it.defaultSellPrice);
+        const totalBuy = round2(qty * unitBuy);
+        const totalSell = round2(qty * unitSell);
+        const expectedProfit = round2(totalSell - totalBuy);
+        grandTotalQty += qty;
+        grandTotalBuy = round2(grandTotalBuy + totalBuy);
+        grandTotalSell = round2(grandTotalSell + totalSell);
+
+        return {
+          id: it.id,
+          itemNumber: it.itemNumber,
+          barcode: it.barcode,
+          nameAr: it.nameAr,
+          categoryName: it.categoryId ? catMap.get(it.categoryId) || "عام" : "عام",
+          quantity: qty,
+          unitSellPrice: unitSell,
+          totalSell,
+          unitBuyPrice: showCosts ? unitBuy : undefined,
+          totalBuy: showCosts ? totalBuy : undefined,
+          expectedProfit: showCosts ? expectedProfit : undefined,
+        };
+      })
+      .filter((r) => r.quantity > 0);
+
+    return NextResponse.json({
+      rows,
+      totals: {
+        totalQty: grandTotalQty,
+        totalSell: grandTotalSell,
+        totalBuy: showCosts ? grandTotalBuy : undefined,
+        expectedProfit: showCosts ? round2(grandTotalSell - grandTotalBuy) : undefined,
+      },
+      warehouses: allWhs.filter((w) => isWarehouseAllowed(ctx, w.id)),
+    });
+  }
+
+  // Load period invoices + lines + treasuries + vouchers
+  const [invRows, lineRows, itemRows, catRows, whRows, accRows, userRows, trRows, ttRows, voucherRows, expCats] =
+    await Promise.all([
+      db
+        .select()
+        .from(invoices)
+        .where(and(gte(invoices.invoiceDate, startDate), lte(invoices.invoiceDate, endDate)))
+        .orderBy(desc(invoices.invoiceDate)),
+      db.select().from(invoiceItems),
+      db.select().from(items),
+      db.select().from(categories),
+      db.select().from(warehouses),
+      db.select({ id: accounts.id, name: accounts.name }).from(accounts),
+      db.select({ id: users.id, displayName: users.displayName }).from(users),
+      db.select().from(treasuries),
+      db.select().from(treasuryTransactions),
+      db
+        .select()
+        .from(vouchers)
+        .where(and(gte(vouchers.voucherDate, startDate), lte(vouchers.voucherDate, endDate))),
+      db.select().from(expenseCategories),
+    ]);
+
+  const itemMap = new Map(itemRows.map((i) => [i.id, i]));
+  const catMap = new Map(catRows.map((c) => [c.id, c.nameAr]));
+  const whMap = new Map(whRows.map((w) => [w.id, w.name]));
+  const accMap = new Map(accRows.map((a) => [a.id, a.name]));
+  const userMap = new Map(userRows.map((u) => [u.id, u.displayName]));
+  const expCatMap = new Map(expCats.map((c) => [c.id, c]));
+
+  const scopedInvoices = invRows.filter((inv) => {
+    if (!isWarehouseAllowed(ctx, inv.warehouseId)) return false;
+    if (warehouseId !== "all" && inv.warehouseId !== warehouseId) return false;
+    if (treasuryId !== "all" && inv.treasuryId !== treasuryId) return false;
+    if (inv.treasuryId && !isTreasuryAllowed(ctx, inv.treasuryId)) return false;
+    return true;
+  });
+
+  const invMap = new Map(scopedInvoices.map((i) => [i.id, i]));
+  const scopedLines = lineRows.filter((l) => invMap.has(l.invoiceId));
+
+  // 2. Daily Movement Report (Video 7)
+  if (report === "daily") {
+    const types = ["sale", "sale_return", "purchase", "purchase_return"] as const;
+    const summaryByType: Record<
+      string,
+      { count: number; total: number; cashTotal: number; creditTotal: number }
+    > = {};
+    for (const t of types) summaryByType[t] = { count: 0, total: 0, cashTotal: 0, creditTotal: 0 };
+
+    for (const inv of scopedInvoices) {
+      const bucket = summaryByType[inv.invoiceType];
+      if (!bucket) continue;
+      bucket.count++;
+      bucket.total = round2(bucket.total + Number(inv.total));
+      bucket.cashTotal = round2(bucket.cashTotal + Number(inv.paidAmount));
+      bucket.creditTotal = round2(bucket.creditTotal + Math.max(0, Number(inv.total) - Number(inv.paidAmount)));
+    }
+
+    const allowedTrIds = new Set(
+      trRows
+        .filter((t) => isTreasuryAllowed(ctx, t.id) && (treasuryId === "all" || t.id === treasuryId))
+        .map((t) => t.id)
+    );
+
+    let previousTreasuryBalance = trRows
+      .filter((t) => allowedTrIds.has(t.id))
+      .reduce((s, t) => s + Number(t.openingBalance), 0);
+    let treasuryIn = 0;
+    let treasuryOut = 0;
+
+    for (const tx of ttRows) {
+      if (!allowedTrIds.has(tx.treasuryId)) continue;
+      const dt = new Date(tx.txDate);
+      if (dt < startDate) {
+        previousTreasuryBalance = round2(previousTreasuryBalance + Number(tx.amountIn) - Number(tx.amountOut));
+      } else if (dt <= endDate) {
+        treasuryIn = round2(treasuryIn + Number(tx.amountIn));
+        treasuryOut = round2(treasuryOut + Number(tx.amountOut));
+      }
+    }
+
+    const [stCount, adjCount] = await Promise.all([
+      db.select().from(stocktakes).where(and(gte(stocktakes.stocktakeDate, startDate), lte(stocktakes.stocktakeDate, endDate))),
+      db.select().from(stockAdjustments).where(and(gte(stockAdjustments.adjustmentDate, startDate), lte(stockAdjustments.adjustmentDate, endDate))),
+    ]);
+
+    const itemDetails = scopedLines.map((l) => {
+      const inv = invMap.get(l.invoiceId)!;
+      const it = itemMap.get(l.itemId);
+      return {
+        id: l.id,
+        invoiceId: inv.id,
+        invoiceDate: inv.invoiceDate,
+        invoiceType: inv.invoiceType,
+        invoiceNumber: inv.invoiceNumber,
+        referenceNo: inv.referenceNo,
+        warehouseName: whMap.get(inv.warehouseId) || "",
+        itemName: it?.nameAr || l.itemId,
+        quantity: Number(l.quantity),
+        unitPrice: Number(l.unitPrice),
+        allocatedDiscount: round2(Number(l.itemDiscountAmount) + Number(l.allocatedInvoiceDiscount)),
+        allocatedExtra: Number(l.allocatedInvoiceExtra),
+        lineSubtotal: Number(l.lineSubtotal),
+        lineFinal: Number(l.lineFinal),
+        lineTotalCost: showCosts ? Number(l.lineTotalCost) : undefined,
+        lineProfit: showCosts ? Number(l.lineProfit) : undefined,
+      };
+    });
+
+    return NextResponse.json({
+      summaryByType,
+      stocktakesCount: stCount.length,
+      adjustmentsCount: adjCount.length,
+      treasurySummary: {
+        previousBalance: round2(previousTreasuryBalance),
+        totalIn: treasuryIn,
+        totalOut: treasuryOut,
+        netDay: round2(treasuryIn - treasuryOut),
+        finalBalance: round2(previousTreasuryBalance + treasuryIn - treasuryOut),
+      },
+      itemDetails,
+    });
+  }
+
+  // 3. Sales Analysis Report (Video 4)
+  if (report === "sales_analysis") {
+    const groups = new Map<
+      string,
+      {
+        key: string;
+        label: string;
+        invoiceIds: Set<string>;
+        qtySold: number;
+        qtyReturned: number;
+        discountTotal: number;
+        salesTotal: number;
+        returnsTotal: number;
+        costTotal: number;
+        profitTotal: number;
+      }
+    >();
+
+    for (const l of scopedLines) {
+      const inv = invMap.get(l.invoiceId)!;
+      if (inv.invoiceType !== "sale" && inv.invoiceType !== "sale_return") continue;
+      const it = itemMap.get(l.itemId);
+
+      let key = "";
+      let label = "";
+      if (groupBy === "warehouse") {
+        key = inv.warehouseId;
+        label = whMap.get(inv.warehouseId) || inv.warehouseId;
+      } else if (groupBy === "category") {
+        key = it?.categoryId || "uncat";
+        label = it?.categoryId ? catMap.get(it.categoryId) || "عام" : "عام";
+      } else if (groupBy === "account") {
+        key = inv.accountId || "cash";
+        label = inv.accountId ? accMap.get(inv.accountId) || "عميل" : "نقدي مباشر";
+      } else if (groupBy === "sales_rep") {
+        key = inv.salesRepId || "none";
+        label = inv.salesRepId ? userMap.get(inv.salesRepId) || inv.salesRepId : "مبيعات مباشرة";
+      } else if (groupBy === "cashier") {
+        key = inv.cashierUserId || "none";
+        label = inv.cashierUserId ? userMap.get(inv.cashierUserId) || inv.cashierUserId : "—";
+      } else if (groupBy === "payment_mode") {
+        key = inv.paymentMode;
+        label = inv.paymentMode === "cash" ? "نقدي" : inv.paymentMode === "credit" ? "آجل" : "دفع جزئي";
+      } else {
+        key = l.itemId;
+        label = it?.nameAr || l.itemId;
+      }
+
+      const g = groups.get(key) ?? {
+        key,
+        label,
+        invoiceIds: new Set<string>(),
+        qtySold: 0,
+        qtyReturned: 0,
+        discountTotal: 0,
+        salesTotal: 0,
+        returnsTotal: 0,
+        costTotal: 0,
+        profitTotal: 0,
+      };
+      g.invoiceIds.add(inv.id);
+
+      const q = Number(l.quantity);
+      const disc = Number(l.itemDiscountAmount) + Number(l.allocatedInvoiceDiscount);
+      const fin = Number(l.lineFinal);
+      const cost = Number(l.lineTotalCost);
+      const prof = Number(l.lineProfit);
+
+      if (inv.invoiceType === "sale") {
+        g.qtySold += q;
+        g.discountTotal = round2(g.discountTotal + disc);
+        g.salesTotal = round2(g.salesTotal + fin);
+        g.costTotal = round2(g.costTotal + cost);
+        g.profitTotal = round2(g.profitTotal + prof);
+      } else {
+        g.qtyReturned += q;
+        g.returnsTotal = round2(g.returnsTotal + fin);
+        g.costTotal = round2(g.costTotal - cost);
+        g.profitTotal = round2(g.profitTotal + prof); // already negative
+      }
+      groups.set(key, g);
+    }
+
+    const rows = Array.from(groups.values()).map((g) => ({
+      key: g.key,
+      label: g.label,
+      invoiceCount: g.invoiceIds.size,
+      qtySold: g.qtySold,
+      qtyReturned: g.qtyReturned,
+      netQty: g.qtySold - g.qtyReturned,
+      discountTotal: g.discountTotal,
+      salesTotal: g.salesTotal,
+      returnsTotal: g.returnsTotal,
+      netSales: round2(g.salesTotal - g.returnsTotal),
+      costTotal: showCosts ? g.costTotal : undefined,
+      profitTotal: showCosts ? g.profitTotal : undefined,
+    }));
+
+    return NextResponse.json({ rows });
+  }
+
+  // 4. Profit & Loss Report (Video 8) + Cash Flow & Monthly COGS Incline Chart (Voice 1)
+  if (report === "pnl" || report === "cashflow_cogs" || report === "overview") {
+    if (!showCosts && report !== "overview") {
+      return forbiddenResponse("تقارير الأرباح والتكاليف متاحة لأصحاب صلاحية التكاليف فقط");
+    }
+
+    let grossSales = 0;
+    let salesReturns = 0;
+    let salesCost = 0;
+    let returnsCost = 0;
+
+    for (const inv of scopedInvoices) {
+      if (inv.invoiceType === "sale") {
+        grossSales = round2(grossSales + Number(inv.total));
+        salesCost = round2(salesCost + Number(inv.totalCost));
+      } else if (inv.invoiceType === "sale_return") {
+        salesReturns = round2(salesReturns + Number(inv.total));
+        returnsCost = round2(returnsCost + Number(inv.totalCost));
+      }
+    }
+
+    const netSales = round2(grossSales - salesReturns);
+    const netCogs = round2(salesCost - returnsCost);
+    const grossProfit = round2(netSales - netCogs);
+
+    let otherRevenue = 0;
+    let operatingExpenses = 0;
+    let shippingExpenses = 0;
+    let sponsorExpenses = 0;
+    let adminExpenses = 0;
+    const expenseBreakdown: Record<string, { name: string; costGroup: string; amount: number }> = {};
+
+    for (const v of voucherRows) {
+      if (v.targetKind !== "category" || !v.categoryId) continue;
+      const cat = expCatMap.get(v.categoryId);
+      const amt = Number(v.amount);
+      if (v.voucherType === "receipt") {
+        otherRevenue = round2(otherRevenue + amt);
+      } else {
+        const grp = cat?.costGroup || "operating";
+        if (grp === "shipping") shippingExpenses = round2(shippingExpenses + amt);
+        else if (grp === "sponsor") sponsorExpenses = round2(sponsorExpenses + amt);
+        else if (grp === "admin") adminExpenses = round2(adminExpenses + amt);
+        else operatingExpenses = round2(operatingExpenses + amt);
+
+        const cur = expenseBreakdown[v.categoryId] ?? { name: cat?.name || "مصروف", costGroup: grp, amount: 0 };
+        cur.amount = round2(cur.amount + amt);
+        expenseBreakdown[v.categoryId] = cur;
+      }
+    }
+
+    const totalExpenses = round2(operatingExpenses + shippingExpenses + sponsorExpenses + adminExpenses);
+    const netProfit = round2(grossProfit + otherRevenue - totalExpenses);
+
+    // Monthly COGS comparison over last 6 months (Voice 1: Incline Chart + Table)
+    const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+    const [histInvoices, histVouchers, activeBatches] = await Promise.all([
+      db.select().from(invoices).where(gte(invoices.invoiceDate, sixMonthsAgo)),
+      db.select().from(vouchers).where(gte(vouchers.voucherDate, sixMonthsAgo)),
+      db.select().from(stockBatches).orderBy(desc(stockBatches.receivedAt)).limit(200),
+    ]);
+
+    const monthlyMap = new Map<
+      string,
+      { month: string; directCogs: number; shippingAndSponsor: number; operatingExpenses: number; loadedCogs: number; salesRevenue: number }
+    >();
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      monthlyMap.set(k, { month: k, directCogs: 0, shippingAndSponsor: 0, operatingExpenses: 0, loadedCogs: 0, salesRevenue: 0 });
+    }
+
+    for (const inv of histInvoices) {
+      const d = new Date(inv.invoiceDate);
+      const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const row = monthlyMap.get(k);
+      if (!row) continue;
+      if (inv.invoiceType === "sale") {
+        row.directCogs = round2(row.directCogs + Number(inv.totalCost));
+        row.salesRevenue = round2(row.salesRevenue + Number(inv.total));
+      } else if (inv.invoiceType === "sale_return") {
+        row.directCogs = round2(row.directCogs - Number(inv.totalCost));
+        row.salesRevenue = round2(row.salesRevenue - Number(inv.total));
+      }
+    }
+
+    for (const v of histVouchers) {
+      if (v.voucherType !== "payment" || v.targetKind !== "category" || !v.categoryId) continue;
+      const d = new Date(v.voucherDate);
+      const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const row = monthlyMap.get(k);
+      if (!row) continue;
+      const cat = expCatMap.get(v.categoryId);
+      const amt = Number(v.amount);
+      if (cat?.costGroup === "shipping" || cat?.costGroup === "sponsor") {
+        row.shippingAndSponsor = round2(row.shippingAndSponsor + amt);
+      } else {
+        row.operatingExpenses = round2(row.operatingExpenses + amt);
+      }
+    }
+
+    for (const row of monthlyMap.values()) {
+      row.loadedCogs = round2(row.directCogs + row.shippingAndSponsor + row.operatingExpenses);
+    }
+
+    const batchesWithAging = activeBatches.map((b) => {
+      const it = itemMap.get(b.itemId);
+      const agingDays = Math.max(0, Math.floor((now.getTime() - new Date(b.receivedAt).getTime()) / 86400_000));
+      const totalCost = Number(b.totalCost);
+      const rev = Number(b.revenueCollected);
+      const recoveryPct = totalCost > 0 ? Math.min(100, Math.round((rev / totalCost) * 1000) / 10) : 100;
+      return {
+        id: b.id,
+        itemId: b.itemId,
+        itemName: it?.nameAr || b.itemId,
+        barcode: it?.barcode || "",
+        regularSellPrice: Number(it?.defaultSellPrice || 0),
+        sourceType: b.sourceType,
+        receivedAt: b.receivedAt,
+        agingDays,
+        initialQty: Number(b.initialQty),
+        remainingQty: Number(b.remainingQty),
+        soldQty: Number(b.soldQty),
+        unitCost: Number(b.unitCost),
+        totalCost,
+        revenueCollected: rev,
+        recoveryPct,
+        isBreakEvenReached: rev >= totalCost,
+        breakEvenReachedAt: b.breakEvenReachedAt,
+      };
+    });
+
+    return NextResponse.json({
+      pnl: {
+        grossSales,
+        salesReturns,
+        netSales,
+        salesCost,
+        returnsCost,
+        netCogs,
+        grossProfit,
+        otherRevenue,
+        operatingExpenses,
+        shippingExpenses,
+        sponsorExpenses,
+        adminExpenses,
+        totalExpenses,
+        netProfit,
+        expenseBreakdown: Object.values(expenseBreakdown),
+      },
+      monthlyCogs: Array.from(monthlyMap.values()),
+      batches: batchesWithAging,
+    });
+  }
+
+  return NextResponse.json({ error: "نوع التقرير غير معروف" }, { status: 400 });
+}

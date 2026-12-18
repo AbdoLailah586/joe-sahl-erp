@@ -1,0 +1,29 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+
+# Next.js
+/.next/
+/out/
+
+# Production
+/build
+
+# Env & Neon local state (NEVER commit credentials)
+.env
+.env.local
+.env.*.local
+.neon
+.vercel
+
+# Local audio voice notes & temporary scratch
+*.ogg
+*.mp3
+*.wav
+scratch/
+*.log
+npm-debug.log*
+tsconfig.tsbuildinfo
+next-env.d.ts
