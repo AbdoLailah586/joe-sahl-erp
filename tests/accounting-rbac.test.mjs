@@ -21,7 +21,8 @@ import {
   isTreasuryAllowed,
   canEditAnyItemField,
 } from "../src/lib/rbac.ts";
-import { ROLE_PRESETS } from "../src/lib/constants.ts";
+import { ROLE_PRESETS, FEATURE_FLAGS_CATALOG } from "../src/lib/constants.ts";
+import { applyQueuedDeltasToBootstrap, isOfflineNetworkError } from "../src/lib/offline-queue.ts";
 
 test("Weighted Average Cost (Video 13) computes accurately and ignores non-positive additions", () => {
   const initial = computeWeightedAvgCost({
@@ -227,4 +228,105 @@ test("Granular item edit permissions (price, name, quantity, barcode) are Admin-
   assert.equal(canPerformAction(priceOnlyUser, "items.edit_name"), false);
   assert.equal(canPerformAction(priceOnlyUser, "items.edit_quantity"), false);
   assert.equal(canPerformAction(priceOnlyUser, "items.edit_barcode"), false);
+});
+
+test("Offline PWA: applyQueuedDeltasToBootstrap updates stock deltas without negative quantities", () => {
+  const bootstrap = {
+    catalogEpoch: 1,
+    cachedAt: 1000,
+    items: [
+      {
+        id: "item-1",
+        itemNumber: 1,
+        code: "P1",
+        barcode: "111",
+        nameAr: "منتج 1",
+        nameEn: "Item 1",
+        categoryId: null,
+        categoryName: "عام",
+        unitId: null,
+        unitName: "قطعة",
+        defaultSellPrice: 100,
+        minSellPrice: 80,
+        defaultDiscountPct: 0,
+        quantity: 5,
+        reservedQuantity: 0,
+        tierPrices: {},
+        joeStoreProductId: null,
+        isActive: true,
+      },
+      {
+        id: "item-2",
+        itemNumber: 2,
+        code: "P2",
+        barcode: "222",
+        nameAr: "منتج 2",
+        nameEn: "Item 2",
+        categoryId: null,
+        categoryName: "عام",
+        unitId: null,
+        unitName: "قطعة",
+        defaultSellPrice: 50,
+        minSellPrice: 40,
+        defaultDiscountPct: 0,
+        quantity: 2,
+        reservedQuantity: 0,
+        tierPrices: {},
+        joeStoreProductId: null,
+        isActive: true,
+      },
+    ],
+    accounts: [],
+    categories: [],
+    warehouses: [],
+    treasuries: [],
+    priceTiers: [],
+    units: [],
+  };
+
+  const adjusted = applyQueuedDeltasToBootstrap(bootstrap, [
+    {
+      clientOpId: "op-sale-1",
+      kind: "invoice",
+      endpoint: "/api/invoices",
+      payload: {},
+      localReceiptNumber: "OFF-1",
+      summaryAr: "بيع",
+      stockDeltas: [
+        { itemId: "item-1", qtyDelta: -3 },
+        { itemId: "item-2", qtyDelta: -10 }, // clamps to 0
+      ],
+      createdAt: "2026-12-18T00:00:00.000Z",
+      status: "pending",
+      attempts: 0,
+      lastError: "",
+    },
+    {
+      clientOpId: "op-return-1",
+      kind: "invoice",
+      endpoint: "/api/invoices",
+      payload: {},
+      localReceiptNumber: "OFF-2",
+      summaryAr: "مرتجع",
+      stockDeltas: [{ itemId: "item-1", qtyDelta: 1 }],
+      createdAt: "2026-12-18T00:01:00.000Z",
+      status: "pending",
+      attempts: 0,
+      lastError: "",
+    },
+  ]);
+
+  assert.equal(adjusted.items[0].quantity, 3); // 5 - 3 + 1
+  assert.equal(adjusted.items[1].quantity, 0); // clamped >= 0
+  assert.equal(bootstrap.items[0].quantity, 5); // immutable copy
+});
+
+test("Offline PWA: isOfflineNetworkError and offline_pos_mode flag behave as expected", () => {
+  assert.equal(isOfflineNetworkError(new TypeError("Failed to fetch")), true);
+  assert.equal(isOfflineNetworkError(new Error("net::ERR_INTERNET_DISCONNECTED")), true);
+  assert.equal(isOfflineNetworkError(new Error("HTTP 400 validation failed")), false);
+
+  const offlineFlag = FEATURE_FLAGS_CATALOG.find((f) => f.key === "offline_pos_mode");
+  assert.ok(offlineFlag, "offline_pos_mode must exist in FEATURE_FLAGS_CATALOG");
+  assert.equal(offlineFlag.defaultEnabled, true);
 });

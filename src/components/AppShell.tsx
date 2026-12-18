@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useErp } from "@/context/ErpContext";
+import { clearCachedSessionMeta } from "@/lib/client-cache";
 import {
   LayoutDashboard,
   ShoppingCart,
@@ -26,6 +27,11 @@ import {
   Menu,
   X,
   Eye,
+  Wifi,
+  WifiOff,
+  FolderOpen,
+  UploadCloud,
+  Trash2,
 } from "lucide-react";
 
 interface NavItem {
@@ -73,14 +79,30 @@ export function AppShell({
     switchableUsers,
     isLocked,
     setLocked,
+    isOffline,
+    swReady,
+    offlineQueue,
+    offlineSyncing,
+    offlineSyncMsg,
+    boundFolderName,
+    folderSupported,
     canPage,
     isFlag,
     stopImpersonating,
     refreshSessionAndData,
+    syncOfflineNow,
+    discardOfflineOp,
+    connectLocalFolder,
+    disconnectLocalFolder,
+    warmOfflineAssets,
+    fmtCurrency,
+    fmtDateTime,
   } = useErp();
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [offlineModalOpen, setOfflineModalOpen] = useState(false);
+  const [warmMsg, setWarmMsg] = useState("");
   const [switchModalOpen, setSwitchModalOpen] = useState(false);
   const [switchUsername, setSwitchUsername] = useState("");
   const [switchPinOrPass, setSwitchPinOrPass] = useState("");
@@ -146,7 +168,8 @@ export function AppShell({
   }
 
   async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    await clearCachedSessionMeta();
     router.push("/login");
     router.refresh();
   }
@@ -231,6 +254,47 @@ export function AppShell({
         </div>
       )}
 
+      {/* Offline / Queue Top Banner */}
+      {(isOffline || offlineQueue.length > 0 || offlineSyncMsg) && (
+        <div
+          className={`no-print px-4 py-1.5 text-xs font-bold flex flex-wrap items-center justify-between gap-2 ${
+            isOffline
+              ? "bg-amber-600 text-white"
+              : offlineQueue.length > 0
+                ? "bg-indigo-700 text-white"
+                : "bg-emerald-600 text-white"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {isOffline ? <WifiOff className="w-4 h-4" /> : <UploadCloud className="w-4 h-4" />}
+            <span>
+              {isOffline
+                ? `وضع الأوفلاين نشط (الإنترنت مفصول) — البيع يُحفظ محلياً${boundFolderName ? ` + في مجلد ${boundFolderName}` : ""}`
+                : offlineQueue.length > 0
+                  ? `لديك ${offlineQueue.length} عملية مسجلة أوفلاين جاهزة للرفع للسيرفر`
+                  : offlineSyncMsg}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {!isOffline && offlineQueue.length > 0 && (
+              <button
+                onClick={() => void syncOfflineNow(true)}
+                disabled={offlineSyncing}
+                className="px-3 py-1 rounded-lg bg-white text-indigo-800 font-extrabold text-[11px] hover:bg-slate-100"
+              >
+                {offlineSyncing ? "جاري الرفع..." : "مزامنة ورفع الآن"}
+              </button>
+            )}
+            <button
+              onClick={() => setOfflineModalOpen(true)}
+              className="px-2.5 py-1 rounded-lg bg-black/20 hover:bg-black/30 text-[11px]"
+            >
+              تفاصيل الأوفلاين والمجلد ({offlineQueue.length})
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Top Header */}
       <header className="no-print bg-white border-b border-slate-200 sticky top-0 z-30">
         <div className="flex items-center justify-between px-4 h-14">
@@ -253,6 +317,20 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => setOfflineModalOpen(true)}
+              title="حالة الاتصال والأوفلاين وربط مجلد الجهاز"
+              className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border ${
+                isOffline
+                  ? "bg-amber-50 border-amber-300 text-amber-800"
+                  : offlineQueue.length > 0
+                    ? "bg-indigo-50 border-indigo-300 text-indigo-800"
+                    : "bg-emerald-50 border-emerald-200 text-emerald-800"
+              }`}
+            >
+              {isOffline ? <WifiOff className="w-3.5 h-3.5" /> : <Wifi className="w-3.5 h-3.5" />}
+              <span>{isOffline ? "أوفلاين" : offlineQueue.length > 0 ? `معلق (${offlineQueue.length})` : "متصل"}</span>
+            </button>
             <button
               onClick={() => void refreshSessionAndData(true)}
               title="تحديث البيانات من السحابة"
@@ -366,6 +444,117 @@ export function AppShell({
                 دخول فوري
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Offline Queue & Local Folder Modal */}
+      {offlineModalOpen && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full p-5 space-y-4 text-xs max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between border-b pb-2.5">
+              <div className="flex items-center gap-2">
+                {isOffline ? <WifiOff className="w-4 h-4 text-amber-600" /> : <Wifi className="w-4 h-4 text-emerald-600" />}
+                <h3 className="font-extrabold text-sm text-slate-900">مركز العمل الأوفلاين والمجلد المحلي</h3>
+              </div>
+              <button onClick={() => setOfflineModalOpen(false)}><X className="w-5 h-5" /></button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="bg-slate-50 border rounded-xl p-3 space-y-2">
+                <div className="font-extrabold text-slate-800">حالة التطبيق الأوفلاين (PWA)</div>
+                <p className="text-slate-600">
+                  الـ Service Worker: <strong className={swReady ? "text-emerald-700" : "text-amber-700"}>{swReady ? "مثبت ونشط" : "جاري التفعيل"}</strong>
+                </p>
+                <button
+                  disabled={isOffline}
+                  onClick={async () => {
+                    setWarmMsg("جاري تجهيز وتخزين الشاشات والبيانات محلياً...");
+                    const r = await warmOfflineAssets();
+                    setWarmMsg(r.ok ? `تم تجهيز شاشات الأوفلاين ونسخ الكتالوج محلياً (${r.count || "مكتمل"}).` : "مفعل في IndexedDB.");
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-blue-700 text-white font-bold disabled:opacity-50"
+                >
+                  تحديث وتجهيز شاشات الأوفلاين الآن
+                </button>
+                {warmMsg && <p className="text-emerald-700 font-bold">{warmMsg}</p>}
+              </div>
+
+              <div className="bg-slate-50 border rounded-xl p-3 space-y-2">
+                <div className="font-extrabold text-slate-800 flex items-center gap-1.5">
+                  <FolderOpen className="w-4 h-4 text-amber-700" />
+                  <span>ربط فولدر محلي على الويندوز (اختياري)</span>
+                </div>
+                <p className="text-slate-600">
+                  {boundFolderName
+                    ? `مربوط حالياً بمجلد: ${boundFolderName} (يحفظ نسخة JSON لكل عملية أوفلاين)`
+                    : folderSupported
+                      ? "اربط مجلد على جهازك لتنزل فيه ملفات الفواتير تلقائياً بجانب IndexedDB."
+                      : "متصفحك يحفظ في IndexedDB تلقائياً (Chrome/Edge يدعمان اختيار مجلد على القرص)."}
+                </p>
+                <div className="flex gap-2">
+                  {folderSupported && (
+                    <button
+                      onClick={() => void connectLocalFolder()}
+                      className="px-3 py-1.5 rounded-xl bg-amber-600 text-white font-bold"
+                    >
+                      {boundFolderName ? "تغيير الفولدر" : "اختيار فولدر على الجهاز"}
+                    </button>
+                  )}
+                  {boundFolderName && (
+                    <button
+                      onClick={() => void disconnectLocalFolder()}
+                      className="px-3 py-1.5 rounded-xl bg-slate-200 text-slate-700 font-bold"
+                    >
+                      فصل الفولدر
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between border-t pt-2">
+              <h4 className="font-extrabold text-slate-800">العمليات المحفوظة أوفلاين ({offlineQueue.length})</h4>
+              {!isOffline && offlineQueue.length > 0 && (
+                <button
+                  onClick={() => void syncOfflineNow(true)}
+                  disabled={offlineSyncing}
+                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white font-bold"
+                >
+                  {offlineSyncing ? "جاري الرفع..." : "رفع الكل للسيرفر الآن"}
+                </button>
+              )}
+            </div>
+
+            <div className="overflow-y-auto flex-1 space-y-2">
+              {offlineQueue.length === 0 ? (
+                <div className="p-6 text-center text-slate-400">كل العمليات متزامنة — لا توجد عمليات معلقة أوفلاين.</div>
+              ) : (
+                offlineQueue.map((op) => (
+                  <div key={op.clientOpId} className="border rounded-xl p-2.5 flex items-center justify-between gap-2 bg-slate-50">
+                    <div className="space-y-0.5">
+                      <div className="font-bold text-slate-900">
+                        {op.summaryAr}{" "}
+                        {op.totalAmount != null && <span className="text-blue-700">({fmtCurrency(op.totalAmount)})</span>}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {op.localReceiptNumber} · {fmtDateTime(op.createdAt)} ·{" "}
+                        <span className={op.status === "failed" ? "text-red-700 font-bold" : "text-amber-700 font-bold"}>
+                          {op.status === "failed" ? `خطأ: ${op.lastError}` : op.status === "syncing" ? "جاري الرفع" : "بانتظار النت"}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => void discardOfflineOp(op.clientOpId)}
+                      title="حذف من الطابور المحلي"
+                      className="p-1.5 rounded-lg text-red-600 hover:bg-red-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}

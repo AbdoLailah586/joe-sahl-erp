@@ -145,9 +145,27 @@ export async function POST(req: NextRequest) {
   }
 
   const scanId = `scn-${crypto.randomUUID().slice(0, 12)}`;
+  const clientOpId = body.clientOpId ? String(body.clientOpId).trim().slice(0, 75) : null;
+  const rawScanDate = body.offlineCreatedAt ? new Date(body.offlineCreatedAt) : new Date();
+  const scanDate = Number.isNaN(rawScanDate.getTime()) ? new Date() : rawScanDate;
 
   try {
-    await db.transaction(async (tx) => {
+    const txRes = await db.transaction(async (tx) => {
+      if (clientOpId) {
+        const dup = await tx
+          .select()
+          .from(salesmanScans)
+          .where(eq(salesmanScans.clientOpId, clientOpId))
+          .limit(1);
+        if (dup[0]) {
+          return {
+            scanId: dup[0].id,
+            deduplicated: true,
+            commissionAmount: Number(dup[0].commissionAmount),
+          };
+        }
+      }
+
       let invoiceId: string | null = null;
 
       if (immediateCheckout) {
@@ -279,21 +297,26 @@ export async function POST(req: NextRequest) {
         commissionAmount: String(commissionAmount),
         status: immediateCheckout ? "completed" : "pending_checkout",
         invoiceId,
+        clientOpId,
         notes: String(body.notes || ""),
+        scannedAt: scanDate,
       });
+
+      return { scanId, deduplicated: false, commissionAmount };
     });
 
-    if (immediateCheckout) {
+    if (immediateCheckout && !txRes.deduplicated) {
       await bumpCatalogEpoch();
       await enqueueItemsSync([it.id], "salesman_scan");
     }
 
     return NextResponse.json({
       ok: true,
-      scanId,
+      scanId: txRes.scanId,
+      deduplicated: txRes.deduplicated,
       itemName: it.nameAr,
       totalSell,
-      commissionAmount,
+      commissionAmount: txRes.commissionAmount,
     });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "فشل تسجيل الـ Scan" }, { status: 400 });

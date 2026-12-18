@@ -37,7 +37,7 @@ export function ViewCustomizerBar({
   value: ActiveViewConfig;
   onChange: (next: ActiveViewConfig) => void;
 }) {
-  const { hiddenCols, effectiveUser } = useErp();
+  const { hiddenCols, effectiveUser, isOffline } = useErp();
   const [views, setViews] = useState<SavedViewRecord[]>([]);
   const [panelOpen, setPanelOpen] = useState<"columns" | "views" | "widgets" | null>(null);
   const [newViewName, setNewViewName] = useState("");
@@ -47,11 +47,8 @@ export function ViewCustomizerBar({
   const availableCols = (SCREEN_COLUMNS_CATALOG[screenKey] || []).filter((c) => !restricted.has(c.key));
 
   useEffect(() => {
-    void (async () => {
-      const res = await fetch(`/api/views?screenKey=${screenKey}`, { cache: "no-store" });
-      if (!res.ok) return;
-      const data = await res.json();
-      const list: SavedViewRecord[] = data.views || [];
+    const cacheKey = `sahl_views_${screenKey}`;
+    const applyViewsList = (list: SavedViewRecord[]) => {
       setViews(list);
       const def = list.find((v) => v.isDefault) || list[0];
       if (def) {
@@ -62,9 +59,42 @@ export function ViewCustomizerBar({
           hiddenWidgets: def.hiddenWidgets || [],
         });
       }
+    };
+
+    try {
+      const cachedRaw = typeof window !== "undefined" ? localStorage.getItem(cacheKey) : null;
+      if (cachedRaw) {
+        const cachedList = JSON.parse(cachedRaw) as SavedViewRecord[];
+        if (Array.isArray(cachedList) && cachedList.length > 0) {
+          applyViewsList(cachedList);
+        }
+      }
+    } catch {
+      // ignore localStorage parse error
+    }
+
+    if (isOffline) return;
+
+    void (async () => {
+      try {
+        const res = await fetch(`/api/views?screenKey=${screenKey}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const list: SavedViewRecord[] = data.views || [];
+        if (typeof window !== "undefined") {
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify(list));
+          } catch {
+            // ignore storage quota
+          }
+        }
+        applyViewsList(list);
+      } catch {
+        // Offline / transient network failure — cached layout already applied
+      }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [screenKey]);
+  }, [screenKey, isOffline]);
 
   function toggleCol(colKey: string) {
     const exists = value.visibleColumns.includes(colKey);

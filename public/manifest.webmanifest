@@ -1,0 +1,19 @@
+{
+  "name": "سهل السحابي | Joe Store ERP & POS",
+  "short_name": "سهل ERP",
+  "description": "منظومة الكاشير والمخازن والمحاسبة المتكاملة مع وضع الأوفلاين ومزامنة Joe Store",
+  "start_url": "/pos",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#f1f5f9",
+  "theme_color": "#1d4ed8",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

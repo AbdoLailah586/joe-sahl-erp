@@ -396,6 +396,7 @@ export const invoices = pgTable(
     grossProfit: numeric("gross_profit", { precision: 14, scale: 2 }).notNull().default("0"),
     isReserved: boolean("is_reserved").notNull().default(false),
     linkedVoucherId: varchar("linked_voucher_id", { length: 64 }),
+    clientOpId: varchar("client_op_id", { length: 80 }),
     notes: text("notes").notNull().default(""),
     invoiceDate: timestamp("invoice_date", { withTimezone: true }).notNull().defaultNow(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -406,6 +407,7 @@ export const invoices = pgTable(
     index("idx_invoices_account").on(t.accountId),
     index("idx_invoices_shift").on(t.shiftId),
     index("idx_invoices_sales_rep").on(t.salesRepId),
+    uniqueIndex("idx_invoices_client_op").on(t.clientOpId),
   ]
 );
 
@@ -640,10 +642,14 @@ export const salesmanScans = pgTable(
     commissionAmount: numeric("commission_amount", { precision: 14, scale: 2 }).notNull().default("0"),
     status: varchar("status", { length: 24 }).notNull().default("completed"), // completed | pending_checkout | cancelled
     invoiceId: varchar("invoice_id", { length: 64 }),
+    clientOpId: varchar("client_op_id", { length: 80 }),
     notes: text("notes").notNull().default(""),
     scannedAt: timestamp("scanned_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("idx_scans_user_date").on(t.salesmanUserId, t.scannedAt)]
+  (t) => [
+    index("idx_scans_user_date").on(t.salesmanUserId, t.scannedAt),
+    uniqueIndex("idx_scans_client_op").on(t.clientOpId),
+  ]
 );
 
 export const missingItemsLog = pgTable(

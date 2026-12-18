@@ -226,11 +226,25 @@ export async function POST(req: NextRequest) {
   }
 
   const invoiceId = `inv-${crypto.randomUUID().slice(0, 14)}`;
-  const invDate = body.invoiceDate ? new Date(body.invoiceDate) : new Date();
+  const rawDate = body.offlineCreatedAt || body.invoiceDate;
+  const parsedDate = rawDate ? new Date(rawDate) : new Date();
+  const invDate = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+  const clientOpId = body.clientOpId ? String(body.clientOpId).trim().slice(0, 75) : null;
   const touchedItemIds: string[] = [];
 
   try {
     const result = await db.transaction(async (tx) => {
+      if (clientOpId) {
+        const dup = await tx
+          .select({ id: invoices.id, invoiceNumber: invoices.invoiceNumber, total: invoices.total })
+          .from(invoices)
+          .where(eq(invoices.clientOpId, clientOpId))
+          .limit(1);
+        if (dup[0]) {
+          return { id: dup[0].id, invoiceNumber: dup[0].invoiceNumber, deduplicated: true };
+        }
+      }
+
       // Sequential invoice number per type
       const maxRes = await tx
         .select({ maxNo: sql<number>`COALESCE(MAX(${invoices.invoiceNumber}), 0)::int` })
@@ -334,6 +348,7 @@ export async function POST(req: NextRequest) {
         totalCost: String(totals.totalCost),
         grossProfit: String(totals.grossProfit),
         isReserved: invoiceType === "quote" ? Boolean(body.isReserved) : false,
+        clientOpId,
         notes: String(body.notes || ""),
         invoiceDate: invDate,
       });
@@ -780,12 +795,14 @@ export async function POST(req: NextRequest) {
         ipAddress: ctx.clientIp,
       });
 
-      return { id: invoiceId, invoiceNumber, totals };
+      return { id: invoiceId, invoiceNumber, totals, deduplicated: false };
     });
 
-    await bumpCatalogEpoch();
-    if (invoiceType !== "quote" || body.isReserved) {
-      await enqueueItemsSync(touchedItemIds, `invoice_${invoiceType}`);
+    if (!result.deduplicated) {
+      await bumpCatalogEpoch();
+      if (invoiceType !== "quote" || body.isReserved) {
+        await enqueueItemsSync(touchedItemIds, `invoice_${invoiceType}`);
+      }
     }
 
     return NextResponse.json({ ok: true, ...result });

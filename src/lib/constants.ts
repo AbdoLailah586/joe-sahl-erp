@@ -30,6 +30,7 @@ export const FEATURE_FLAGS_CATALOG: FeatureFlagDef[] = [
   { key: "pos_invoice_extra", labelAr: "إضافات الفاتورة (مثل التوصيل)", category: "pos", descriptionAr: "تفعيل بند الإضافة على الفاتورة (قيمة أو %) وتوزيعه في التقارير", defaultEnabled: true },
   { key: "pos_credit_sales", labelAr: "البيع الآجل والدفع الجزئي", category: "pos", descriptionAr: "السماح بالبيع على حساب العميل مع إمكانية تحصيل دفعة مقدمة", defaultEnabled: true },
   { key: "pos_live_profit", labelAr: "مربع ربحية الفاتورة المباشرة", category: "pos", descriptionAr: "عرض مؤشر الربح الفوري في شاشة البيع لأصحاب الصلاحية", defaultEnabled: true },
+  { key: "offline_pos_mode", labelAr: "وضع العمل الأوفلاين (PWA + مزامنة تلقائية)", category: "pos", descriptionAr: "السماح بالبيع والتشغيل عند انقطاع الإنترنت وحفظ العمليات محلياً ثم رفعها تلقائياً عند العودة", defaultEnabled: true },
   { key: "quotes_and_reservations", labelAr: "عروض الأسعار وحجز البضاعة", category: "pos", descriptionAr: "إنشاء عروض أسعار بدون خصم مخزون + حجز كميات وتحويلها لفواتير بيع", defaultEnabled: true },
   { key: "returns_free_mode", labelAr: "مرتجع حر بدون رقم فاتورة", category: "pos", descriptionAr: "السماح بمرتجع البيع بدون تقييد برقم فاتورة أصلية", defaultEnabled: true },
   { key: "returns_auto_invoice_prompt", labelAr: "نافذة رقم الفاتورة التلقائية في المرتجع", category: "pos", descriptionAr: "إظهار نافذة البحث عن الفاتورة تلقائياً عند فتح شاشة المرتجع", defaultEnabled: true },

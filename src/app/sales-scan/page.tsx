@@ -3,10 +3,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useErp } from "@/context/ErpContext";
+import { isOfflineNetworkError } from "@/lib/offline-queue";
 import { ScanBarcode, Award, Clock, CheckCircle2 } from "lucide-react";
 
 export default function SalesScanPage() {
-  const { bootstrap, canTab, canAction, fmtCurrency, fmtQty, fmtDateTime, beep, refreshSessionAndData, effectiveUser } = useErp();
+  const { bootstrap, isOffline, isFlag, canTab, canAction, fmtCurrency, fmtQty, fmtDateTime, beep, refreshSessionAndData, queueOfflineAction, effectiveUser } = useErp();
   const items = bootstrap?.items || [];
   const treasuries = bootstrap?.treasuries || [];
   const warehouses = bootstrap?.warehouses || [];
@@ -29,17 +30,23 @@ export default function SalesScanPage() {
   const [actualCashInput, setActualCashInput] = useState<Record<string, number>>({});
 
   const loadScans = useCallback(async () => {
-    const res = await fetch(`/api/sales-scans?month=${monthFilter}`, { cache: "no-store" });
-    if (res.ok) setScanData(await res.json());
-  }, [monthFilter]);
+    if (isOffline) return;
+    try {
+      const res = await fetch(`/api/sales-scans?month=${monthFilter}`, { cache: "no-store" });
+      if (res.ok) setScanData(await res.json());
+    } catch {}
+  }, [monthFilter, isOffline]);
 
   const loadShifts = useCallback(async () => {
-    const res = await fetch("/api/shifts", { cache: "no-store" });
-    if (res.ok) {
-      const d = await res.json();
-      setShiftsList(d.shifts || []);
-    }
-  }, []);
+    if (isOffline) return;
+    try {
+      const res = await fetch("/api/shifts", { cache: "no-store" });
+      if (res.ok) {
+        const d = await res.json();
+        setShiftsList(d.shifts || []);
+      }
+    } catch {}
+  }, [isOffline]);
 
   useEffect(() => {
     void loadScans();
@@ -49,32 +56,77 @@ export default function SalesScanPage() {
   async function submitScan(barcodeOrId: string) {
     if (!barcodeOrId.trim()) return;
     setScanMsg(null);
-    const res = await fetch("/api/sales-scans", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        barcodeOrItemId: barcodeOrId.trim(),
-        quantity: scanQty,
-        warehouseId: warehouses[0]?.id || "wh-main",
-        treasuryId: treasuries[0]?.id || "tr-cash",
-        immediateCheckout: true,
-      }),
-    });
-    const d = await res.json();
-    if (!res.ok) {
-      beep("error");
-      setScanMsg({ ok: false, text: d.error || "فشل تسجيل البيع" });
-      return;
+    const payload = {
+      barcodeOrItemId: barcodeOrId.trim(),
+      quantity: scanQty,
+      warehouseId: warehouses[0]?.id || "wh-main",
+      treasuryId: treasuries[0]?.id || "tr-cash",
+      immediateCheckout: true,
+    };
+
+    const queueScanOffline = async () => {
+      if (!isFlag("offline_pos_mode")) {
+        beep("error");
+        setScanMsg({ ok: false, text: "لا يوجد اتصال بالإنترنت" });
+        return;
+      }
+      const qLower = barcodeOrId.trim().toLowerCase();
+      const matchedItem = items.find(
+        (i) => i.id === barcodeOrId.trim() || (i.barcode || "").toLowerCase() === qLower || (i.code || "").toLowerCase() === qLower
+      );
+      if (!matchedItem) {
+        beep("error");
+        setScanMsg({ ok: false, text: `لم يتم العثور على الصنف في الكاش المحلي: ${barcodeOrId}` });
+        return;
+      }
+      const clientOpId = `off-scn-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      await queueOfflineAction({
+        clientOpId,
+        kind: "sales_scan",
+        endpoint: "/api/sales-scans",
+        payload,
+        localReceiptNumber: `SCN-${String(Date.now()).slice(-5)}`,
+        summaryAr: `بيع Scan أوفلاين: ${matchedItem.nameAr} × ${scanQty}`,
+        totalAmount: matchedItem.defaultSellPrice * scanQty,
+        stockDeltas: [{ itemId: matchedItem.id, qtyDelta: -scanQty }],
+        createdAt: new Date().toISOString(),
+      });
+      beep("save");
+      setScanInput("");
+      setScanQty(1);
+      setScanMsg({ ok: true, text: `تم تسجيل بيع «${matchedItem.nameAr}» أوفلاين محلياً وسيتم رفعه فور عودة النت.` });
+    };
+
+    try {
+      if (isOffline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        await queueScanOffline();
+        return;
+      }
+      const res = await fetch("/api/sales-scans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        beep("error");
+        setScanMsg({ ok: false, text: d.error || "فشل تسجيل البيع" });
+        return;
+      }
+      beep("save");
+      setScanInput("");
+      setScanQty(1);
+      setScanMsg({
+        ok: true,
+        text: `تم تسجيل بيع «${d.itemName}» (${fmtCurrency(d.totalSell)}) — عمولتك المسجلة: ${fmtCurrency(d.commissionAmount)}`,
+      });
+      await refreshSessionAndData(true);
+      await loadScans();
+    } catch (err) {
+      if (isOfflineNetworkError(err)) {
+        await queueScanOffline();
+      }
     }
-    beep("save");
-    setScanInput("");
-    setScanQty(1);
-    setScanMsg({
-      ok: true,
-      text: `تم تسجيل بيع «${d.itemName}» (${fmtCurrency(d.totalSell)}) — عمولتك المسجلة: ${fmtCurrency(d.commissionAmount)}`,
-    });
-    await refreshSessionAndData(true);
-    await loadScans();
   }
 
   async function openShift() {

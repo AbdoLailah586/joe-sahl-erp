@@ -3,10 +3,25 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useErp } from "@/context/ErpContext";
-import { RefreshCw, Download, Database, UploadCloud, ArrowDownToLine } from "lucide-react";
+import { RefreshCw, Download, Database, UploadCloud, ArrowDownToLine, WifiOff, FolderOpen } from "lucide-react";
 
 export default function SyncAndBackupPage() {
-  const { canAction, fmtDateTime, fmtNum, refreshSessionAndData } = useErp();
+  const {
+    canAction,
+    fmtDateTime,
+    fmtNum,
+    refreshSessionAndData,
+    isOffline,
+    swReady,
+    offlineQueue,
+    offlineSyncing,
+    boundFolderName,
+    folderSupported,
+    syncOfflineNow,
+    connectLocalFolder,
+    disconnectLocalFolder,
+    warmOfflineAssets,
+  } = useErp();
 
   const [syncData, setSyncData] = useState<{
     joeStoreConnected: boolean;
@@ -20,16 +35,21 @@ export default function SyncAndBackupPage() {
   const [busy, setBusy] = useState(false);
 
   const loadAll = useCallback(async () => {
-    const [sRes, bRes] = await Promise.all([
-      fetch("/api/sync", { cache: "no-store" }),
-      fetch("/api/backup", { cache: "no-store" }),
-    ]);
-    if (sRes.ok) setSyncData(await sRes.json());
-    if (bRes.ok) {
-      const b = await bRes.json();
-      setSnapshots(b.snapshots || []);
+    if (isOffline) return;
+    try {
+      const [sRes, bRes] = await Promise.all([
+        fetch("/api/sync", { cache: "no-store" }),
+        fetch("/api/backup", { cache: "no-store" }),
+      ]);
+      if (sRes.ok) setSyncData(await sRes.json());
+      if (bRes.ok) {
+        const b = await bRes.json();
+        setSnapshots(b.snapshots || []);
+      }
+    } catch {
+      // Offline mode: sync dashboard stays readable via offline card & IndexedDB queue
     }
-  }, []);
+  }, [isOffline]);
 
   useEffect(() => {
     void loadAll();
@@ -90,6 +110,68 @@ export default function SyncAndBackupPage() {
         </div>
 
         {msg && <div className="bg-blue-50 border border-blue-200 text-blue-900 px-4 py-2.5 rounded-xl font-bold">{msg}</div>}
+
+        {/* PWA Offline Mode & Local Device Folder Card */}
+        <div className="bg-white p-4 rounded-2xl border border-indigo-200 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-extrabold text-sm flex items-center gap-1.5 text-indigo-950">
+                <WifiOff className="w-4 h-4 text-indigo-700" />
+                <span>وضع العمل الأوفلاين (PWA) والحفظ في مجلد محلي على الجهاز</span>
+              </h3>
+              <p className="text-slate-500 mt-0.5">
+                Service Worker: <strong className={swReady ? "text-emerald-700" : "text-amber-700"}>{swReady ? "مثبت وجاهز للأوفلاين" : "جاري التثبيت"}</strong>
+                {" · "}العمليات المعلقة أوفلاين: <strong>{fmtNum(offlineQueue.length)}</strong>
+                {boundFolderName && (
+                  <>
+                    {" · "}المجلد المحلي المربوط: <strong className="text-amber-800">{boundFolderName}</strong>
+                  </>
+                )}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                disabled={isOffline}
+                onClick={async () => {
+                  const r = await warmOfflineAssets();
+                  setMsg(r.ok ? `تم تخزين شاشات الأوفلاين وكتالوج الأصناف محلياً بنجاح.` : "تم تحديث الكاش المحلي.");
+                }}
+                className="px-3 py-1.5 rounded-xl bg-blue-700 text-white font-bold disabled:opacity-50"
+              >
+                تجهيز شاشات الأوفلاين
+              </button>
+              {folderSupported && (
+                <button
+                  onClick={async () => {
+                    const r = await connectLocalFolder();
+                    setMsg(r.ok ? `تم ربط المجلد المحلي: ${r.folderName}` : r.error || "تعذر ربط المجلد");
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-amber-600 text-white font-bold flex items-center gap-1"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>{boundFolderName ? "تغيير فولدر الجهاز" : "اختيار فولدر على الجهاز"}</span>
+                </button>
+              )}
+              {boundFolderName && (
+                <button
+                  onClick={() => void disconnectLocalFolder()}
+                  className="px-3 py-1.5 rounded-xl bg-slate-200 text-slate-800 font-bold"
+                >
+                  فصل الفولدر
+                </button>
+              )}
+              {offlineQueue.length > 0 && !isOffline && (
+                <button
+                  disabled={offlineSyncing}
+                  onClick={() => void syncOfflineNow(true)}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold"
+                >
+                  {offlineSyncing ? "جاري الرفع..." : `رفع العمليات الأوفلاين (${offlineQueue.length})`}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
 
         {/* Backups Section */}
         {canAction("backup.manage") && (

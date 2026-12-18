@@ -3,10 +3,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useErp } from "@/context/ErpContext";
+import { isOfflineNetworkError } from "@/lib/offline-queue";
 import { Plus, Download, FileJson, Printer, Trash2 } from "lucide-react";
 
 export default function MissingItemsPage() {
-  const { canAction, fmtCurrency, fmtDateTime, beep } = useErp();
+  const { canAction, isOffline, isFlag, queueOfflineAction, fmtCurrency, fmtDateTime, beep } = useErp();
 
   const [statusFilter, setStatusFilter] = useState("all");
   const [list, setList] = useState<Array<Record<string, unknown>>>([]);
@@ -18,12 +19,15 @@ export default function MissingItemsPage() {
   const [notes, setNotes] = useState("");
 
   const loadList = useCallback(async () => {
-    const res = await fetch(`/api/missing-items?status=${statusFilter}`, { cache: "no-store" });
-    if (res.ok) {
-      const d = await res.json();
-      setList(d.items || []);
-    }
-  }, [statusFilter]);
+    if (isOffline) return;
+    try {
+      const res = await fetch(`/api/missing-items?status=${statusFilter}`, { cache: "no-store" });
+      if (res.ok) {
+        const d = await res.json();
+        setList(d.items || []);
+      }
+    } catch {}
+  }, [statusFilter, isOffline]);
 
   useEffect(() => {
     void loadList();
@@ -31,12 +35,21 @@ export default function MissingItemsPage() {
 
   async function addMissing(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/missing-items", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ itemName, categoryName, modelInfo, customerPhone, expectedPrice, notes }),
-    });
-    if (res.ok) {
+    const payload = { itemName, categoryName, modelInfo, customerPhone, expectedPrice, notes };
+    const queueMissing = async () => {
+      if (!isFlag("offline_pos_mode")) {
+        beep("error");
+        return;
+      }
+      await queueOfflineAction({
+        clientOpId: `off-mis-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        kind: "missing_item",
+        endpoint: "/api/missing-items",
+        payload,
+        localReceiptNumber: `MIS-${String(Date.now()).slice(-4)}`,
+        summaryAr: `طلب نواقص أوفلاين: ${itemName}`,
+        createdAt: new Date().toISOString(),
+      });
       beep("save");
       setItemName("");
       setCategoryName("");
@@ -44,7 +57,32 @@ export default function MissingItemsPage() {
       setCustomerPhone("");
       setExpectedPrice("");
       setNotes("");
-      await loadList();
+    };
+
+    try {
+      if (isOffline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        await queueMissing();
+        return;
+      }
+      const res = await fetch("/api/missing-items", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        beep("save");
+        setItemName("");
+        setCategoryName("");
+        setModelInfo("");
+        setCustomerPhone("");
+        setExpectedPrice("");
+        setNotes("");
+        await loadList();
+      }
+    } catch (err) {
+      if (isOfflineNetworkError(err)) {
+        await queueMissing();
+      }
     }
   }
 

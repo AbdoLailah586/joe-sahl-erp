@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useErp } from "@/context/ErpContext";
 import type { CachedAccount, CachedItem } from "@/lib/client-cache";
 import { computeInvoiceTotals, round2 } from "@/lib/accounting";
+import { isOfflineNetworkError } from "@/lib/offline-queue";
 import { ViewCustomizerBar, type ActiveViewConfig } from "@/components/ViewCustomizerBar";
 import {
   Search,
@@ -40,6 +41,7 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
   const {
     bootstrap,
     appSettings,
+    isOffline,
     canAction,
     canTab,
     maxDiscountPct,
@@ -51,6 +53,7 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
     fmtDateTime,
     beep,
     refreshSessionAndData,
+    queueOfflineAction,
   } = useErp();
 
   const items = bootstrap?.items || [];
@@ -124,7 +127,7 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
   const [recentInvoices, setRecentInvoices] = useState<Array<Record<string, unknown>>>([]);
   const [savedInvoiceResult, setSavedInvoiceResult] = useState<{
     id: string;
-    invoiceNumber: number;
+    invoiceNumber: number | string;
     total: number;
     lines: CartLine[];
   } | null>(null);
@@ -152,12 +155,17 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
   }, [treasuryPinned, treasuryId]);
 
   const loadRecentInvoices = useCallback(async () => {
-    const res = await fetch(`/api/invoices?type=${mode}`, { cache: "no-store" });
-    if (res.ok) {
-      const d = await res.json();
-      setRecentInvoices(d.invoices || []);
+    if (isOffline) return;
+    try {
+      const res = await fetch(`/api/invoices?type=${mode}`, { cache: "no-store" });
+      if (res.ok) {
+        const d = await res.json();
+        setRecentInvoices(d.invoices || []);
+      }
+    } catch {
+      // Ignore while offline
     }
-  }, [mode]);
+  }, [mode, isOffline]);
 
   useEffect(() => {
     void loadRecentInvoices();
@@ -355,37 +363,85 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
 
     setSaving(true);
     setStatusMsg(null);
+    const invoicePayload = {
+      invoiceType: mode,
+      warehouseId,
+      treasuryId: finalPayMode === "credit" ? null : treasuryId,
+      accountId: accountId || null,
+      priceTierId,
+      paymentMode: finalPayMode,
+      paidAmount: paidAmt,
+      referenceNo,
+      originalInvoiceId,
+      discountType,
+      discountValue,
+      roundingDiscount,
+      extraChargeName,
+      extraChargeType,
+      extraChargeValue,
+      isReserved: mode === "quote" ? isReserved : false,
+      notes,
+      lines: cart.map((c) => ({
+        itemId: c.item.id,
+        quantity: c.quantity,
+        unitPrice: c.unitPrice,
+        itemDiscountType: c.itemDiscountType,
+        itemDiscountValue: c.itemDiscountValue,
+        sourceInvoiceItemId: c.sourceInvoiceItemId,
+      })),
+    };
+
+    const queueAsOffline = async () => {
+      if (!isFlag("offline_pos_mode")) {
+        setStatusMsg({ type: "err", text: "لا يوجد اتصال بالإنترنت، وميزة البيع الأوفلاين معطلة من الإعدادات." });
+        beep("error");
+        return;
+      }
+      const clientOpId = `off-inv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const localNo = `OFF-${String(Date.now()).slice(-5)}`;
+      const stockDeltas =
+        mode === "quote"
+          ? []
+          : cart.map((c) => ({
+              itemId: c.item.id,
+              qtyDelta: mode === "sale" || mode === "purchase_return" ? -c.quantity : c.quantity,
+            }));
+
+      await queueOfflineAction({
+        clientOpId,
+        kind: "invoice",
+        endpoint: "/api/invoices",
+        payload: invoicePayload,
+        localReceiptNumber: localNo,
+        summaryAr: `${modeLabels[mode].title} (${cart.length} أصناف)`,
+        totalAmount: computed.total,
+        stockDeltas,
+        createdAt: new Date().toISOString(),
+      });
+
+      beep("save");
+      setSavedInvoiceResult({
+        id: clientOpId,
+        invoiceNumber: localNo,
+        total: computed.total,
+        lines: [...cart],
+      });
+      setStatusMsg({
+        type: "ok",
+        text: `تم حفظ الفاتورة محلياً برقم ${localNo} (وضع الأوفلاين) — سيتم رفعها للسيرفر تلقائياً فور عودة الإنترنت.`,
+      });
+    };
+
     try {
+      if (isOffline || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+        await queueAsOffline();
+        return;
+      }
+
       const res = await fetch("/api/invoices", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          invoiceType: mode,
-          warehouseId,
-          treasuryId: finalPayMode === "credit" ? null : treasuryId,
-          accountId: accountId || null,
-          priceTierId,
-          paymentMode: finalPayMode,
-          paidAmount: paidAmt,
-          referenceNo,
-          originalInvoiceId,
-          discountType,
-          discountValue,
-          roundingDiscount,
-          extraChargeName,
-          extraChargeType,
-          extraChargeValue,
-          isReserved: mode === "quote" ? isReserved : false,
-          notes,
-          lines: cart.map((c) => ({
-            itemId: c.item.id,
-            quantity: c.quantity,
-            unitPrice: c.unitPrice,
-            itemDiscountType: c.itemDiscountType,
-            itemDiscountValue: c.itemDiscountValue,
-            sourceInvoiceItemId: c.sourceInvoiceItemId,
-          })),
-        }),
+        body: JSON.stringify(invoicePayload),
       });
       const d = await res.json();
       if (!res.ok) {
@@ -404,6 +460,13 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
       setStatusMsg({ type: "ok", text: `تم حفظ الفاتورة رقم #${d.invoiceNumber} بنجاح (${fmtCurrency(computed.total)})` });
       await refreshSessionAndData(true);
       await loadRecentInvoices();
+    } catch (err) {
+      if (isOfflineNetworkError(err)) {
+        await queueAsOffline();
+        return;
+      }
+      setStatusMsg({ type: "err", text: "حدث خطأ غير متوقع أثناء الحفظ" });
+      beep("error");
     } finally {
       setSaving(false);
     }

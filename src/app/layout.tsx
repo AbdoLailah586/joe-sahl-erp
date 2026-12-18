@@ -12,6 +12,11 @@ const cairo = Cairo({
 export const metadata: Metadata = {
   title: "سهل السحابي | Joe Store ERP & POS",
   description: "منظومة سحابية متكاملة لإدارة المخازن والمبيعات والمحاسبة والتكامل اللحظي مع Joe Store",
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: "/icon.svg",
+    apple: "/icon.svg",
+  },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

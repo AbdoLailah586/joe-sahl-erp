@@ -112,11 +112,16 @@ export async function createSession(userId: string, clientIp: string): Promise<s
     expiresAt,
   });
 
+  const hdrs = await headers();
+  const proto = hdrs.get("x-forwarded-proto") || "";
+  const origin = hdrs.get("origin") || hdrs.get("referer") || "";
+  const isHttps = proto.split(",")[0]?.trim() === "https" || origin.startsWith("https://");
+
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, rawToken, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttps,
     path: "/",
     expires: expiresAt,
   });
