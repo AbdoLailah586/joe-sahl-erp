@@ -1,12 +1,22 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #f4f6f9;
+  --bg: #f3f4f6;
   --surface: #ffffff;
-  --border: #dfe4ec;
-  --primary: #1e40af;
-  --primary-hover: #1d4ed8;
-  --text: #0f172a;
+  --surface-alt: #f5f6f8;
+  --tile: #eaecf0;
+  --tile-hover: #dfe3e8;
+  --border: #d5d9e0;
+  --sahl-green: #19b250;
+  --sahl-green-hover: #159a45;
+  --sahl-row-selected: #23c25b;
+  --sahl-yellow: #f3c832;
+  --sahl-yellow-hover: #e5b71f;
+  --sahl-cyan: #26a9e0;
+  --sahl-terracotta: #c84b2c;
+  --primary: #19b250;
+  --primary-hover: #159a45;
+  --text: #111827;
   --muted: #64748b;
 }
 
@@ -21,6 +31,127 @@ body {
   direction: rtl;
 }
 
+/* Sahl Desktop ERP Component Primitives */
+.sahl-title {
+  color: #169f47;
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.sahl-tile {
+  background-color: var(--tile);
+  border: 1px solid #d4d8df;
+  border-radius: 3px;
+  color: #1f2937;
+  font-weight: 700;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 80ms ease;
+}
+.sahl-tile:hover:not(:disabled) {
+  background-color: var(--tile-hover);
+  border-color: #b8bec9;
+}
+.sahl-tile:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.sahl-tile:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.sahl-btn-yellow {
+  background-color: var(--sahl-yellow);
+  border: 1px solid #dbb01e;
+  border-radius: 3px;
+  color: #111827;
+  font-weight: 800;
+  transition: background-color 120ms ease;
+}
+.sahl-btn-yellow:hover:not(:disabled) {
+  background-color: var(--sahl-yellow-hover);
+}
+.sahl-btn-yellow:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sahl-btn-green {
+  background-color: var(--sahl-green);
+  border: 1px solid #138c3e;
+  border-radius: 3px;
+  color: #ffffff;
+  font-weight: 800;
+  transition: background-color 120ms ease;
+}
+.sahl-btn-green:hover:not(:disabled) {
+  background-color: var(--sahl-green-hover);
+}
+.sahl-btn-green:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sahl-panel {
+  background-color: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+.sahl-input {
+  background-color: #ffffff;
+  border: 1px solid #cbd2dc;
+  border-radius: 2px;
+  outline: none;
+  transition: border-color 120ms ease;
+}
+.sahl-input:focus {
+  border-color: #26a9e0;
+}
+
+/* Sahl Spreadsheet / Data Grid */
+.sahl-grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  text-align: right;
+  background-color: #ffffff;
+}
+.sahl-grid thead th {
+  background-color: #e6e8ec;
+  color: #1f2937;
+  font-weight: 800;
+  border: 1px solid #d1d5db;
+  padding: 6px 8px;
+  white-space: nowrap;
+}
+.sahl-grid tbody td {
+  border: 1px solid #e5e7eb;
+  padding: 5px 8px;
+}
+.sahl-grid tbody tr:nth-child(even) {
+  background-color: #f6f7f9;
+}
+.sahl-grid tbody tr:hover {
+  background-color: #e9f8ee;
+}
+.sahl-grid tbody tr.sahl-row-selected,
+.sahl-grid tbody tr.sahl-row-selected:hover {
+  background-color: #23c25b !important;
+  color: #052e16 !important;
+}
+.sahl-grid tbody tr.sahl-row-selected td {
+  border-color: #1aa64b;
+}
+.sahl-grid tfoot td,
+.sahl-grid-footer {
+  background-color: #1db954;
+  color: #052e16;
+  font-weight: 800;
+  border: 1px solid #169a46;
+  padding: 7px 8px;
+  line-height: 1.4;
+}
+
 /* Custom crisp scrollbars */
 ::-webkit-scrollbar {
   width: 7px;
@@ -28,7 +159,7 @@ body {
 }
 ::-webkit-scrollbar-thumb {
   background: #cbd5e1;
-  border-radius: 9999px;
+  border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useErp } from "@/context/ErpContext";
@@ -32,34 +32,68 @@ import {
   FolderOpen,
   UploadCloud,
   Trash2,
+  Plus,
+  ChevronDown,
+  PanelRight,
+  AppWindow,
 } from "lucide-react";
 
 interface NavItem {
   key: string;
   label: string;
+  tabLabel: string;
   href: string;
   icon: React.ReactNode;
   flag?: string;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { key: "dashboard", label: "الرئيسية (سهل)", href: "/", icon: <LayoutDashboard className="w-4 h-4" /> },
-  { key: "pos", label: "شاشة البيع", href: "/pos", icon: <ShoppingCart className="w-4 h-4" /> },
-  { key: "quotes", label: "عروض الأسعار", href: "/quotes", icon: <FileSpreadsheet className="w-4 h-4" />, flag: "quotes_and_reservations" },
-  { key: "purchases", label: "فواتير الشراء", href: "/purchases", icon: <Package className="w-4 h-4" /> },
-  { key: "returns", label: "المرتجعات", href: "/returns", icon: <RotateCcw className="w-4 h-4" /> },
-  { key: "items", label: "البضاعة والأصناف", href: "/items", icon: <Package className="w-4 h-4" /> },
-  { key: "pricing", label: "تعديل الأسعار", href: "/pricing", icon: <Tag className="w-4 h-4" />, flag: "batch_price_editor" },
-  { key: "stocktake", label: "الجرد والتسويات", href: "/stocktake", icon: <ClipboardCheck className="w-4 h-4" /> },
-  { key: "accounts", label: "الحسابات", href: "/accounts", icon: <Users className="w-4 h-4" /> },
-  { key: "treasury", label: "الخزينة والقبض", href: "/treasury", icon: <Wallet className="w-4 h-4" /> },
-  { key: "invoices", label: "الفواتير", href: "/invoices", icon: <FileText className="w-4 h-4" /> },
-  { key: "reports", label: "التقارير و COGS", href: "/reports", icon: <TrendingUp className="w-4 h-4" /> },
-  { key: "sales_scan", label: "الكوميشن والشيفتات", href: "/sales-scan", icon: <ScanBarcode className="w-4 h-4" /> },
-  { key: "missing_items", label: "النواقص والطلبات", href: "/missing-items", icon: <AlertCircle className="w-4 h-4" />, flag: "missing_items_wishlist" },
-  { key: "sync", label: "مزامنة Joe Store", href: "/sync", icon: <RefreshCw className="w-4 h-4" /> },
-  { key: "settings", label: "الإعدادات والصلاحيات", href: "/settings", icon: <Settings className="w-4 h-4" /> },
+  { key: "dashboard", label: "ابدأ مع سهل", tabLabel: "ابدأ مع سهل", href: "/", icon: <LayoutDashboard className="w-4 h-4" /> },
+  { key: "pos", label: "شاشة البيع (كاشير)", tabLabel: "بيع | جديد", href: "/pos", icon: <ShoppingCart className="w-4 h-4" /> },
+  { key: "quotes", label: "عروض الأسعار", tabLabel: "عرض أسعار", href: "/quotes", icon: <FileSpreadsheet className="w-4 h-4" />, flag: "quotes_and_reservations" },
+  { key: "purchases", label: "فواتير الشراء", tabLabel: "شراء | جديد", href: "/purchases", icon: <Package className="w-4 h-4" /> },
+  { key: "returns", label: "المرتجعات", tabLabel: "مرتجع", href: "/returns", icon: <RotateCcw className="w-4 h-4" /> },
+  { key: "items", label: "البضاعة والأصناف", tabLabel: "البضاعة", href: "/items", icon: <Package className="w-4 h-4" /> },
+  { key: "pricing", label: "تعديل الأسعار", tabLabel: "تعديل الأسعار", href: "/pricing", icon: <Tag className="w-4 h-4" />, flag: "batch_price_editor" },
+  { key: "stocktake", label: "الجرد والتسويات", tabLabel: "جرد المخزن", href: "/stocktake", icon: <ClipboardCheck className="w-4 h-4" /> },
+  { key: "accounts", label: "الحسابات", tabLabel: "الحسابات", href: "/accounts", icon: <Users className="w-4 h-4" /> },
+  { key: "treasury", label: "الخزينة", tabLabel: "الخزينة", href: "/treasury", icon: <Wallet className="w-4 h-4" /> },
+  { key: "invoices", label: "الفواتير", tabLabel: "الفواتير", href: "/invoices", icon: <FileText className="w-4 h-4" /> },
+  { key: "reports", label: "تقارير", tabLabel: "تقارير", href: "/reports", icon: <TrendingUp className="w-4 h-4" /> },
+  { key: "sales_scan", label: "الكوميشن والشيفتات", tabLabel: "البائعين والشيفت", href: "/sales-scan", icon: <ScanBarcode className="w-4 h-4" /> },
+  { key: "missing_items", label: "النواقص", tabLabel: "النواقص", href: "/missing-items", icon: <AlertCircle className="w-4 h-4" />, flag: "missing_items_wishlist" },
+  { key: "sync", label: "مزامنة Joe Store", tabLabel: "مزامنة Joe Store", href: "/sync", icon: <RefreshCw className="w-4 h-4" /> },
+  { key: "settings", label: "الإعدادات", tabLabel: "الإعدادات", href: "/settings", icon: <Settings className="w-4 h-4" /> },
 ];
+
+interface TopMenuGroup {
+  id: string;
+  label: string;
+  directHref?: string;
+  directKey?: string;
+  children?: string[];
+}
+
+const SAHL_TOP_MENUS: TopMenuGroup[] = [
+  { id: "app", label: "برنامج سهل", children: ["dashboard", "sync", "settings"] },
+  { id: "items", label: "البضاعة", children: ["items", "pricing", "stocktake"] },
+  { id: "accounts", label: "الحسابات", directHref: "/accounts", directKey: "accounts" },
+  { id: "treasury", label: "الخزينة", directHref: "/treasury", directKey: "treasury" },
+  { id: "invoices", label: "الفواتير", children: ["pos", "purchases", "quotes", "returns", "invoices"] },
+  { id: "reports", label: "تقارير", directHref: "/reports", directKey: "reports" },
+  { id: "sales", label: "البائعين والشيفت", directHref: "/sales-scan", directKey: "sales_scan" },
+  { id: "support", label: "خدمة العملاء والنواقص", children: ["missing_items", "sync"] },
+  { id: "settings", label: "إعدادات", directHref: "/settings", directKey: "settings" },
+];
+
+interface OpenTab {
+  href: string;
+  key: string;
+  tabLabel: string;
+}
+
+const TABS_STORAGE_KEY = "sahl_mdi_open_tabs_v1";
+const SHELL_MODE_KEY = "sahl_shell_mode_v1";
 
 export function AppShell({
   pageKey,
@@ -98,9 +132,21 @@ export function AppShell({
     fmtCurrency,
     fmtDateTime,
   } = useErp();
+
   const pathname = usePathname();
   const router = useRouter();
+
+  const [shellMode, setShellMode] = useState<"sahl_tabs" | "sidebar">(() => {
+    if (typeof window !== "undefined") {
+      return (localStorage.getItem(SHELL_MODE_KEY) as "sahl_tabs" | "sidebar") || "sahl_tabs";
+    }
+    return "sahl_tabs";
+  });
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [openTabs, setOpenTabs] = useState<OpenTab[]>([]);
+
   const [offlineModalOpen, setOfflineModalOpen] = useState(false);
   const [warmMsg, setWarmMsg] = useState("");
   const [switchModalOpen, setSwitchModalOpen] = useState(false);
@@ -110,12 +156,106 @@ export function AppShell({
   const [unlockPass, setUnlockPass] = useState("");
   const [unlockError, setUnlockError] = useState("");
 
+  const menuContainerRef = useRef<HTMLDivElement>(null);
+
+  const visibleNav = NAV_ITEMS.filter((item) => canPage(item.key) && (!item.flag || isFlag(item.flag)));
+
+  // Hydrate & synchronize MDI open tabs with current route
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let stored: OpenTab[] = [];
+    try {
+      const raw = sessionStorage.getItem(TABS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) stored = parsed;
+      }
+    } catch {
+      stored = [];
+    }
+
+    const activeHref = pathname === "/" ? "/" : pathname;
+    if (activeHref !== "/") {
+      const matched = NAV_ITEMS.find((n) => (n.href === "/" ? pathname === "/" : pathname.startsWith(n.href)));
+      const label =
+        matched && pathname === matched.href
+          ? matched.tabLabel
+          : pageKey === "item_intel"
+            ? title
+            : matched?.tabLabel || title;
+      const tabHref = activeHref;
+      if (!stored.some((t) => t.href === tabHref)) {
+        stored = [...stored.slice(-7), { href: tabHref, key: pageKey, tabLabel: label }];
+      }
+    }
+    setOpenTabs(stored);
+    try {
+      sessionStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(stored));
+    } catch {
+      // ignore quota
+    }
+  }, [pathname, pageKey, title]);
+
+  // Listen to global "sahl-close-current-tab" events triggered by page "إغلاق" buttons
+  useEffect(() => {
+    function handleCloseEvent() {
+      if (pathname === "/") return;
+      setOpenTabs((prev) => {
+        const remaining = prev.filter((t) => t.href !== pathname);
+        try {
+          sessionStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(remaining));
+        } catch {}
+        const nextHref = remaining[remaining.length - 1]?.href || "/";
+        router.push(nextHref);
+        return remaining;
+      });
+    }
+    window.addEventListener("sahl-close-current-tab", handleCloseEvent);
+    return () => window.removeEventListener("sahl-close-current-tab", handleCloseEvent);
+  }, [pathname, router]);
+
+  // Close menus on outside click
+  useEffect(() => {
+    function onDocClick(e: MouseEvent) {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
+        setOpenMenuId(null);
+        setPlusMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, []);
+
+  function toggleShellMode() {
+    const next = shellMode === "sahl_tabs" ? "sidebar" : "sahl_tabs";
+    setShellMode(next);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(SHELL_MODE_KEY, next);
+    }
+  }
+
+  function closeTab(tabHref: string, e: React.MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    const remaining = openTabs.filter((t) => t.href !== tabHref);
+    setOpenTabs(remaining);
+    if (typeof window !== "undefined") {
+      try {
+        sessionStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(remaining));
+      } catch {}
+    }
+    if (pathname === tabHref) {
+      const fallback = remaining[remaining.length - 1]?.href || "/";
+      router.push(fallback);
+    }
+  }
+
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-100">
-        <div className="bg-white px-8 py-6 rounded-2xl shadow-sm border border-slate-200 text-center">
-          <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-          <p className="text-slate-700 font-semibold">جاري تحميل منظومة سهل السحابية...</p>
+      <div className="min-h-screen flex items-center justify-center bg-[#F3F4F6]">
+        <div className="bg-white px-8 py-6 rounded-[4px] border border-[#D5D9E0] shadow-xs text-center">
+          <div className="w-8 h-8 border-4 border-[#19B250] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          <p className="text-slate-800 font-bold text-sm">جاري تحميل منظومة سهل السحابية...</p>
         </div>
       </div>
     );
@@ -123,13 +263,13 @@ export function AppShell({
 
   if (!effectiveUser) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
-        <div className="bg-white p-8 rounded-2xl shadow-md border border-slate-200 max-w-md w-full text-center space-y-4">
-          <h2 className="text-xl font-bold text-slate-900">يجب تسجيل الدخول أولاً</h2>
+      <div className="min-h-screen flex items-center justify-center bg-[#F3F4F6] p-4">
+        <div className="bg-white p-8 rounded-[4px] shadow-md border border-[#D5D9E0] max-w-md w-full text-center space-y-4">
+          <h2 className="text-xl font-extrabold text-slate-900">يجب تسجيل الدخول أولاً</h2>
           <p className="text-sm text-slate-500">انتهت جلستك أو لم تقم بتسجيل الدخول بعد.</p>
           <Link
             href="/login"
-            className="inline-flex items-center justify-center w-full py-2.5 px-4 rounded-xl bg-blue-700 text-white font-semibold hover:bg-blue-800 transition"
+            className="inline-flex items-center justify-center w-full py-2.5 px-4 rounded-[3px] sahl-btn-green text-sm"
           >
             الذهاب لصفحة الدخول
           </Link>
@@ -140,8 +280,8 @@ export function AppShell({
 
   if (!canPage(pageKey)) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
-        <div className="bg-white p-8 rounded-2xl shadow-md border border-red-200 max-w-md w-full text-center space-y-4">
+      <div className="min-h-screen flex items-center justify-center bg-[#F3F4F6] p-4">
+        <div className="bg-white p-8 rounded-[4px] shadow-md border border-red-300 max-w-md w-full text-center space-y-4">
           <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto">
             <Lock className="w-6 h-6" />
           </div>
@@ -150,13 +290,13 @@ export function AppShell({
             لا يمتلك حسابك ({effectiveUser.displayName}) صلاحية الوصول إلى صفحة «{title}».
           </p>
           <div className="flex gap-2 justify-center">
-            <Link href="/" className="px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold">
+            <Link href="/" className="px-4 py-2 rounded-[3px] bg-slate-900 text-white text-sm font-bold">
               العودة للرئيسية
             </Link>
             {isImpersonating && (
               <button
                 onClick={() => void stopImpersonating()}
-                className="px-4 py-2 rounded-xl bg-amber-600 text-white text-sm font-semibold"
+                className="px-4 py-2 rounded-[3px] bg-amber-600 text-white text-sm font-bold"
               >
                 إنهاء معاينة الصلاحيات
               </button>
@@ -187,7 +327,6 @@ export function AppShell({
       }),
     });
     if (!res.ok) {
-      // retry as password even if <=6 chars
       const res2 = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -234,20 +373,18 @@ export function AppShell({
     setLocked(false);
   }
 
-  const visibleNav = NAV_ITEMS.filter((item) => canPage(item.key) && (!item.flag || isFlag(item.flag)));
-
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100 text-slate-900">
+    <div className="min-h-screen flex flex-col bg-[#F3F4F6] text-slate-900">
       {/* Impersonation Banner */}
       {isImpersonating && (
-        <div className="no-print bg-amber-500 text-slate-950 px-4 py-2 text-sm font-bold flex items-center justify-between shadow">
+        <div className="no-print bg-amber-400 text-slate-950 px-3 py-1.5 text-xs font-extrabold flex items-center justify-between border-b border-amber-500">
           <div className="flex items-center gap-2">
             <Eye className="w-4 h-4" />
             <span>وضع معاينة الصلاحيات: أنت تشاهد النظام الآن بحساب «{effectiveUser.displayName}»</span>
           </div>
           <button
             onClick={() => void stopImpersonating()}
-            className="bg-slate-900 text-white px-3 py-1 rounded-lg text-xs hover:bg-slate-800"
+            className="bg-slate-900 text-white px-2.5 py-1 rounded-[2px] text-[11px] hover:bg-slate-800"
           >
             الرجوع لحساب المدير ({realUser?.displayName})
           </button>
@@ -257,16 +394,16 @@ export function AppShell({
       {/* Offline / Queue Top Banner */}
       {(isOffline || offlineQueue.length > 0 || offlineSyncMsg) && (
         <div
-          className={`no-print px-4 py-1.5 text-xs font-bold flex flex-wrap items-center justify-between gap-2 ${
+          className={`no-print px-3 py-1 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2 ${
             isOffline
               ? "bg-amber-600 text-white"
               : offlineQueue.length > 0
                 ? "bg-indigo-700 text-white"
-                : "bg-emerald-600 text-white"
+                : "bg-[#19B250] text-white"
           }`}
         >
           <div className="flex items-center gap-2">
-            {isOffline ? <WifiOff className="w-4 h-4" /> : <UploadCloud className="w-4 h-4" />}
+            {isOffline ? <WifiOff className="w-3.5 h-3.5" /> : <UploadCloud className="w-3.5 h-3.5" />}
             <span>
               {isOffline
                 ? `وضع الأوفلاين نشط (الإنترنت مفصول) — البيع يُحفظ محلياً${boundFolderName ? ` + في مجلد ${boundFolderName}` : ""}`
@@ -280,101 +417,336 @@ export function AppShell({
               <button
                 onClick={() => void syncOfflineNow(true)}
                 disabled={offlineSyncing}
-                className="px-3 py-1 rounded-lg bg-white text-indigo-800 font-extrabold text-[11px] hover:bg-slate-100"
+                className="px-2.5 py-0.5 rounded-[2px] bg-white text-indigo-800 font-extrabold text-[11px] hover:bg-slate-100"
               >
                 {offlineSyncing ? "جاري الرفع..." : "مزامنة ورفع الآن"}
               </button>
             )}
             <button
               onClick={() => setOfflineModalOpen(true)}
-              className="px-2.5 py-1 rounded-lg bg-black/20 hover:bg-black/30 text-[11px]"
+              className="px-2 py-0.5 rounded-[2px] bg-black/20 hover:bg-black/30 text-[11px]"
             >
-              تفاصيل الأوفلاين والمجلد ({offlineQueue.length})
+              تفاصيل الأوفلاين ({offlineQueue.length})
             </button>
           </div>
         </div>
       )}
 
-      {/* Top Header */}
-      <header className="no-print bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div className="flex items-center justify-between px-4 h-14">
-          <div className="flex items-center gap-3">
+      {/* Sahl Window Chrome & Horizontal Navigation */}
+      <header ref={menuContainerRef} className="no-print sticky top-0 z-30 bg-white">
+        {/* Row 0: Classic Desktop Title Bar (matching Sahl window header) */}
+        <div className="flex items-center justify-between px-3 h-8 border-b border-[#E2E5EB] bg-white text-[11px]">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               onClick={() => setSidebarOpen((v) => !v)}
-              className="lg:hidden p-2 rounded-lg hover:bg-slate-100"
+              className="lg:hidden p-1 rounded hover:bg-slate-100 text-slate-700"
               aria-label="القائمة"
             >
-              {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              {sidebarOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
-            <Link href="/" className="flex items-center gap-2 font-extrabold text-blue-800 text-lg">
-              <span className="w-8 h-8 rounded-lg bg-blue-700 text-white flex items-center justify-center text-sm">
-                سهل
+            <Link href="/" className="flex items-center gap-1.5 shrink-0">
+              <span className="w-5 h-5 rounded-[2px] bg-[#19B250] text-white font-black text-[10px] flex items-center justify-center">
+                S
               </span>
-              <span className="hidden sm:inline">{appSettings?.businessName || "نظام سهل السحابي"}</span>
             </Link>
-            <span className="text-slate-300 hidden md:inline">|</span>
-            <h1 className="text-sm md:text-base font-bold text-slate-700">{title}</h1>
+            <div className="truncate font-bold text-slate-700">
+              <span>سهل السحابي لإدارة الأعمال</span>
+              <span className="mx-1.5 text-slate-300 hidden sm:inline">||</span>
+              <span className="hidden sm:inline text-slate-600">
+                الشركة : <strong className="text-slate-900">{appSettings?.businessName || "JOE-STORE"}</strong>
+              </span>
+              <span className="mx-1.5 text-slate-300 hidden md:inline">||</span>
+              <span className="hidden md:inline text-slate-600">
+                المستخدم : <strong className="text-[#169F47]">{effectiveUser.displayName}</strong>
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               onClick={() => setOfflineModalOpen(true)}
               title="حالة الاتصال والأوفلاين وربط مجلد الجهاز"
-              className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border ${
+              className={`flex items-center gap-1 px-2 py-0.5 rounded-[2px] text-[10px] font-extrabold border ${
                 isOffline
                   ? "bg-amber-50 border-amber-300 text-amber-800"
                   : offlineQueue.length > 0
                     ? "bg-indigo-50 border-indigo-300 text-indigo-800"
-                    : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    : "bg-[#ECFAEE] border-[#A7E3B5] text-[#12823A]"
               }`}
             >
-              {isOffline ? <WifiOff className="w-3.5 h-3.5" /> : <Wifi className="w-3.5 h-3.5" />}
-              <span>{isOffline ? "أوفلاين" : offlineQueue.length > 0 ? `معلق (${offlineQueue.length})` : "متصل"}</span>
+              {isOffline ? <WifiOff className="w-3 h-3" /> : <Wifi className="w-3 h-3" />}
+              <span className="hidden sm:inline">
+                {isOffline ? "أوفلاين" : offlineQueue.length > 0 ? `معلق (${offlineQueue.length})` : "متصل"}
+              </span>
             </button>
+
+            <button
+              onClick={toggleShellMode}
+              title={shellMode === "sahl_tabs" ? "تبديل إلى القائمة الجانبية" : "تبديل إلى شريط وتبويبات سهل"}
+              className="hidden lg:flex items-center gap-1 px-2 py-0.5 rounded-[2px] border border-[#D4D8DF] bg-[#F5F6F8] hover:bg-[#E7EAEE] text-[10px] font-bold text-slate-700"
+            >
+              {shellMode === "sahl_tabs" ? <PanelRight className="w-3 h-3" /> : <AppWindow className="w-3 h-3" />}
+              <span>{shellMode === "sahl_tabs" ? "قائمة جانبية" : "واجهة سهل"}</span>
+            </button>
+
             <button
               onClick={() => void refreshSessionAndData(true)}
               title="تحديث البيانات من السحابة"
-              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-blue-700"
+              className="p-1 rounded-[2px] text-slate-600 hover:bg-slate-100 hover:text-[#19B250]"
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className="w-3.5 h-3.5" />
             </button>
+
             <button
               onClick={() => setLocked(true)}
               title="قفل الشاشة (Lock)"
-              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-amber-700"
+              className="p-1 rounded-[2px] text-slate-600 hover:bg-slate-100 hover:text-amber-700"
             >
-              <Lock className="w-4 h-4" />
+              <Lock className="w-3.5 h-3.5" />
             </button>
+
             <button
               onClick={() => {
                 setSwitchUsername(switchableUsers[0]?.username || "");
                 setSwitchModalOpen(true);
               }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700"
+              className="flex items-center gap-1 px-2 py-0.5 rounded-[2px] bg-[#EAECEF] hover:bg-[#DFE3E8] border border-[#D4D8DF] text-[10px] font-bold text-slate-800"
               title="تغيير المستخدم (Switch User)"
             >
-              <UserCheck className="w-4 h-4 text-blue-700" />
-              <span>{effectiveUser.displayName}</span>
+              <UserCheck className="w-3 h-3 text-[#19B250]" />
+              <span className="max-w-[90px] truncate">{effectiveUser.displayName}</span>
             </button>
+
             <button
               onClick={() => void handleLogout()}
               title="تسجيل الخروج"
-              className="p-2 rounded-lg text-red-600 hover:bg-red-50"
+              className="p-1 rounded-[2px] text-red-600 hover:bg-red-50"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
+
+        {/* Row 1: Sahl Top Horizontal Menu Strip (Desktop in sahl_tabs mode) */}
+        {shellMode === "sahl_tabs" && (
+          <nav className="hidden lg:flex items-center gap-1 px-3 h-8 bg-[#F4F5F7] border-b border-[#D5D9DF] text-[12px] font-bold text-slate-800">
+            {SAHL_TOP_MENUS.map((menu) => {
+              if (menu.directHref && menu.directKey) {
+                if (!canPage(menu.directKey)) return null;
+                const isActive =
+                  menu.directHref === "/" ? pathname === "/" : pathname.startsWith(menu.directHref);
+                return (
+                  <Link
+                    key={menu.id}
+                    href={menu.directHref}
+                    onClick={() => setOpenMenuId(null)}
+                    className={`px-2.5 py-1 rounded-[2px] transition ${
+                      isActive ? "bg-[#E2E6EC] text-[#158A3E]" : "hover:bg-[#E5E8ED] text-slate-800"
+                    }`}
+                  >
+                    {menu.label}
+                  </Link>
+                );
+              }
+
+              const childNavs = (menu.children || [])
+                .map((ck) => visibleNav.find((n) => n.key === ck))
+                .filter(Boolean) as NavItem[];
+
+              if (childNavs.length === 0 && menu.id !== "app") return null;
+              const isOpen = openMenuId === menu.id;
+              const hasActiveChild = childNavs.some((c) =>
+                c.href === "/" ? pathname === "/" : pathname.startsWith(c.href)
+              );
+
+              return (
+                <div key={menu.id} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setOpenMenuId(isOpen ? null : menu.id)}
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-[2px] transition ${
+                      isOpen || hasActiveChild
+                        ? "bg-[#E2E6EC] text-[#158A3E]"
+                        : "hover:bg-[#E5E8ED] text-slate-800"
+                    }`}
+                  >
+                    <span>{menu.label}</span>
+                    <ChevronDown className="w-3 h-3 text-slate-500" />
+                  </button>
+
+                  {isOpen && (
+                    <div className="absolute right-0 top-full mt-0.5 w-56 bg-white border border-[#C6CCD6] shadow-lg rounded-[3px] py-1 z-50">
+                      {childNavs.map((c) => (
+                        <Link
+                          key={c.key}
+                          href={c.href}
+                          onClick={() => setOpenMenuId(null)}
+                          className={`flex items-center gap-2 px-3 py-1.5 text-xs font-bold hover:bg-[#EAF8EF] ${
+                            (c.href === "/" ? pathname === "/" : pathname.startsWith(c.href))
+                              ? "text-[#169F47] bg-[#F2FBF5]"
+                              : "text-slate-700"
+                          }`}
+                        >
+                          <span className="text-[#19B250]">{c.icon}</span>
+                          <span>{c.label}</span>
+                        </Link>
+                      ))}
+                      {menu.id === "app" && (
+                        <>
+                          <div className="border-t my-1 border-slate-200" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              setOfflineModalOpen(true);
+                            }}
+                            className="w-full text-right flex items-center gap-2 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-[#EAF8EF]"
+                          >
+                            <Wifi className="w-4 h-4 text-[#26A9E0]" />
+                            <span>إدارة العمل الأوفلاين والمجلد</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              setSwitchUsername(switchableUsers[0]?.username || "");
+                              setSwitchModalOpen(true);
+                            }}
+                            className="w-full text-right flex items-center gap-2 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-[#EAF8EF]"
+                          >
+                            <UserCheck className="w-4 h-4 text-slate-600" />
+                            <span>تبديل المستخدم السريع</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              setLocked(true);
+                            }}
+                            className="w-full text-right flex items-center gap-2 px-3 py-1.5 text-xs font-bold text-amber-700 hover:bg-amber-50"
+                          >
+                            <Lock className="w-4 h-4" />
+                            <span>قفل الشاشة الآن</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </nav>
+        )}
+
+        {/* Row 2: Sahl MDI Open Tabs Strip ("ابدأ مع سهل" | "البضاعة ×" | "بيع | جديد ×" | "+") */}
+        {shellMode === "sahl_tabs" && (
+          <div className="flex items-end gap-1 px-2 pt-1 bg-[#D6DCE4] border-b border-[#BFC6D0] overflow-x-auto text-xs">
+            {/* Pinned Home Tab */}
+            <Link
+              href="/"
+              className={`shrink-0 px-4 py-1.5 rounded-t-[4px] border border-b-0 transition flex items-center gap-1.5 ${
+                pathname === "/"
+                  ? "bg-white border-[#BFC6D0] text-slate-900 font-extrabold"
+                  : "bg-[#E7EAEE] border-[#CBD1DA] text-slate-700 font-bold hover:bg-white/80"
+              }`}
+            >
+              <span>ابدأ مع سهل</span>
+            </Link>
+
+            {/* Open Screen Tabs */}
+            {openTabs.map((tab) => {
+              const isActive = pathname === tab.href;
+              const isPosTab = tab.href === "/pos" || tab.key === "pos";
+              return (
+                <Link
+                  key={tab.href}
+                  href={tab.href}
+                  className={`shrink-0 pl-2 pr-3 py-1.5 rounded-t-[4px] border border-b-0 transition flex items-center gap-2 min-w-[96px] justify-between ${
+                    isActive && isPosTab
+                      ? "bg-[#19B250] border-[#138E3F] text-white font-extrabold"
+                      : isActive
+                        ? "bg-white border-[#BFC6D0] text-slate-900 font-extrabold border-t-2 border-t-[#19B250]"
+                        : isPosTab
+                          ? "bg-[#DFF6E6] border-[#9CD8B0] text-[#0E7433] font-bold hover:bg-[#19B250] hover:text-white"
+                          : "bg-[#E7EAEE] border-[#CBD1DA] text-slate-700 font-bold hover:bg-white/80"
+                  }`}
+                >
+                  <span className="truncate max-w-[130px]">{tab.tabLabel}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => closeTab(tab.href, e)}
+                    title="إغلاق التبويب"
+                    className={`p-0.5 rounded-[2px] transition ${
+                      isActive && isPosTab
+                        ? "hover:bg-black/20 text-white"
+                        : "hover:bg-slate-300/70 text-slate-500 hover:text-slate-900"
+                    }`}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </Link>
+              );
+            })}
+
+            {/* "+" New Tab Quick Launcher */}
+            <div className="relative mb-0.5">
+              <button
+                type="button"
+                onClick={() => setPlusMenuOpen((v) => !v)}
+                title="فتح شاشة / تبويب جديد"
+                className="w-7 h-6 rounded-t-[3px] bg-[#ECEFF3] hover:bg-white border border-[#BFC6D0] flex items-center justify-center text-slate-700 font-bold"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+
+              {plusMenuOpen && (
+                <div className="fixed lg:absolute right-4 lg:right-0 top-16 lg:top-full mt-0.5 w-60 bg-white border border-[#C6CCD6] shadow-xl rounded-[3px] py-1 z-50 max-h-96 overflow-y-auto">
+                  <div className="px-3 py-1 text-[10px] font-extrabold text-slate-400 border-b">
+                    فتح تبويب جديد
+                  </div>
+                  {visibleNav
+                    .filter((n) => n.href !== "/")
+                    .map((n) => (
+                      <Link
+                        key={n.key}
+                        href={n.href}
+                        onClick={() => setPlusMenuOpen(false)}
+                        className={`flex items-center justify-between px-3 py-1.5 text-xs font-bold hover:bg-[#EAF8EF] ${
+                          n.key === "pos" ? "text-[#148A3E] bg-[#F1FBF4]" : "text-slate-800"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span className="text-[#19B250]">{n.icon}</span>
+                          <span>{n.label}</span>
+                        </span>
+                        {n.key === "pos" && (
+                          <span className="text-[10px] px-1.5 py-0.5 bg-[#19B250] text-white rounded-[2px]">سريع</span>
+                        )}
+                      </Link>
+                    ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
-      <div className="flex flex-1">
-        {/* Sidebar */}
+      <div className="flex flex-1 min-h-0">
+        {/* Sidebar: visible when shellMode==="sidebar" OR mobile drawer is toggled open */}
         <aside
-          className={`no-print fixed lg:static inset-y-0 right-0 z-20 w-60 bg-white border-l border-slate-200 pt-16 lg:pt-3 pb-6 px-2.5 transition-transform duration-200 ${
-            sidebarOpen ? "translate-x-0" : "translate-x-full lg:translate-x-0"
+          className={`no-print fixed ${
+            shellMode === "sidebar" ? "lg:static lg:translate-x-0" : "lg:hidden"
+          } inset-y-0 right-0 z-40 w-60 bg-white border-l border-[#D4D8DF] pt-10 lg:pt-2 pb-6 px-2 transition-transform duration-200 overflow-y-auto ${
+            sidebarOpen ? "translate-x-0" : "translate-x-full"
           }`}
         >
-          <nav className="space-y-1">
+          <div className="flex items-center justify-between px-2 pb-2 mb-2 border-b lg:hidden">
+            <span className="font-extrabold text-xs text-[#169F47]">قائمة نظام سهل</span>
+            <button onClick={() => setSidebarOpen(false)} className="p-1 text-slate-500">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <nav className="space-y-0.5">
             {visibleNav.map((item) => {
               const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
               return (
@@ -382,10 +754,10 @@ export function AppShell({
                   key={item.key}
                   href={item.href}
                   onClick={() => setSidebarOpen(false)}
-                  className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-semibold transition ${
+                  className={`flex items-center gap-2 px-2.5 py-2 rounded-[3px] text-xs font-bold transition ${
                     active
-                      ? "bg-blue-700 text-white shadow-sm"
-                      : "text-slate-700 hover:bg-slate-100 hover:text-blue-800"
+                      ? "bg-[#19B250] text-white"
+                      : "text-slate-700 hover:bg-[#EAF8EF] hover:text-[#158A3E]"
                   }`}
                 >
                   {item.icon}
@@ -396,27 +768,27 @@ export function AppShell({
           </nav>
         </aside>
 
-        {/* Main Content */}
-        <main className="flex-1 p-3 md:p-5 overflow-x-hidden">{children}</main>
+        {/* Main Workspace Surface */}
+        <main className="flex-1 p-2.5 md:p-3 overflow-x-hidden">{children}</main>
       </div>
 
-      {/* Quick Switch User Modal (Video 23) */}
+      {/* Quick Switch User Modal */}
       {switchModalOpen && (
         <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-sm w-full p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-slate-900">تغيير المستخدم السريع</h3>
+          <div className="bg-white rounded-[4px] shadow-xl border border-[#D4D8DF] max-w-sm w-full p-5 space-y-4">
+            <div className="flex items-center justify-between border-b pb-2">
+              <h3 className="font-extrabold text-sm text-slate-900">تغيير المستخدم السريع</h3>
               <button onClick={() => setSwitchModalOpen(false)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleQuickSwitch} className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">اختر المستخدم</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">اختر المستخدم</label>
                 <select
                   value={switchUsername}
                   onChange={(e) => setSwitchUsername(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-[3px] border border-[#CBD2DC] px-3 py-2 text-sm"
                 >
                   {switchableUsers.map((u) => (
                     <option key={u.id} value={u.username}>
@@ -426,21 +798,18 @@ export function AppShell({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">كلمة السر أو رمز PIN</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">كلمة السر أو رمز PIN</label>
                 <input
                   type="password"
                   required
                   value={switchPinOrPass}
                   onChange={(e) => setSwitchPinOrPass(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-[3px] border border-[#CBD2DC] px-3 py-2 text-sm"
                   placeholder="أدخل كلمة السر أو PIN"
                 />
               </div>
-              {switchError && <p className="text-xs text-red-600 font-semibold">{switchError}</p>}
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-xl bg-blue-700 text-white font-bold text-sm hover:bg-blue-800"
-              >
+              {switchError && <p className="text-xs text-red-600 font-bold">{switchError}</p>}
+              <button type="submit" className="w-full py-2 sahl-btn-green text-sm">
                 دخول فوري
               </button>
             </form>
@@ -451,20 +820,20 @@ export function AppShell({
       {/* Offline Queue & Local Folder Modal */}
       {offlineModalOpen && (
         <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full p-5 space-y-4 text-xs max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between border-b pb-2.5">
+          <div className="bg-white rounded-[4px] shadow-2xl border border-[#D4D8DF] max-w-2xl w-full p-4 space-y-3 text-xs max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between border-b pb-2">
               <div className="flex items-center gap-2">
-                {isOffline ? <WifiOff className="w-4 h-4 text-amber-600" /> : <Wifi className="w-4 h-4 text-emerald-600" />}
+                {isOffline ? <WifiOff className="w-4 h-4 text-amber-600" /> : <Wifi className="w-4 h-4 text-[#19B250]" />}
                 <h3 className="font-extrabold text-sm text-slate-900">مركز العمل الأوفلاين والمجلد المحلي</h3>
               </div>
-              <button onClick={() => setOfflineModalOpen(false)}><X className="w-5 h-5" /></button>
+              <button onClick={() => setOfflineModalOpen(false)}><X className="w-4 h-4" /></button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div className="bg-slate-50 border rounded-xl p-3 space-y-2">
+              <div className="bg-[#F5F6F8] border border-[#D4D8DF] rounded-[3px] p-3 space-y-2">
                 <div className="font-extrabold text-slate-800">حالة التطبيق الأوفلاين (PWA)</div>
                 <p className="text-slate-600">
-                  الـ Service Worker: <strong className={swReady ? "text-emerald-700" : "text-amber-700"}>{swReady ? "مثبت ونشط" : "جاري التفعيل"}</strong>
+                  الـ Service Worker: <strong className={swReady ? "text-[#169F47]" : "text-amber-700"}>{swReady ? "مثبت ونشط" : "جاري التفعيل"}</strong>
                 </p>
                 <button
                   disabled={isOffline}
@@ -473,14 +842,14 @@ export function AppShell({
                     const r = await warmOfflineAssets();
                     setWarmMsg(r.ok ? `تم تجهيز شاشات الأوفلاين ونسخ الكتالوج محلياً (${r.count || "مكتمل"}).` : "مفعل في IndexedDB.");
                   }}
-                  className="px-3 py-1.5 rounded-xl bg-blue-700 text-white font-bold disabled:opacity-50"
+                  className="px-3 py-1.5 sahl-btn-green text-xs disabled:opacity-50"
                 >
                   تحديث وتجهيز شاشات الأوفلاين الآن
                 </button>
-                {warmMsg && <p className="text-emerald-700 font-bold">{warmMsg}</p>}
+                {warmMsg && <p className="text-[#169F47] font-bold">{warmMsg}</p>}
               </div>
 
-              <div className="bg-slate-50 border rounded-xl p-3 space-y-2">
+              <div className="bg-[#F5F6F8] border border-[#D4D8DF] rounded-[3px] p-3 space-y-2">
                 <div className="font-extrabold text-slate-800 flex items-center gap-1.5">
                   <FolderOpen className="w-4 h-4 text-amber-700" />
                   <span>ربط فولدر محلي على الويندوز (اختياري)</span>
@@ -496,7 +865,7 @@ export function AppShell({
                   {folderSupported && (
                     <button
                       onClick={() => void connectLocalFolder()}
-                      className="px-3 py-1.5 rounded-xl bg-amber-600 text-white font-bold"
+                      className="px-3 py-1.5 sahl-btn-yellow text-xs"
                     >
                       {boundFolderName ? "تغيير الفولدر" : "اختيار فولدر على الجهاز"}
                     </button>
@@ -504,7 +873,7 @@ export function AppShell({
                   {boundFolderName && (
                     <button
                       onClick={() => void disconnectLocalFolder()}
-                      className="px-3 py-1.5 rounded-xl bg-slate-200 text-slate-700 font-bold"
+                      className="px-3 py-1.5 sahl-tile text-xs"
                     >
                       فصل الفولدر
                     </button>
@@ -519,23 +888,23 @@ export function AppShell({
                 <button
                   onClick={() => void syncOfflineNow(true)}
                   disabled={offlineSyncing}
-                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white font-bold"
+                  className="px-3 py-1.5 sahl-btn-green text-xs"
                 >
                   {offlineSyncing ? "جاري الرفع..." : "رفع الكل للسيرفر الآن"}
                 </button>
               )}
             </div>
 
-            <div className="overflow-y-auto flex-1 space-y-2">
+            <div className="overflow-y-auto flex-1 space-y-1.5">
               {offlineQueue.length === 0 ? (
                 <div className="p-6 text-center text-slate-400">كل العمليات متزامنة — لا توجد عمليات معلقة أوفلاين.</div>
               ) : (
                 offlineQueue.map((op) => (
-                  <div key={op.clientOpId} className="border rounded-xl p-2.5 flex items-center justify-between gap-2 bg-slate-50">
+                  <div key={op.clientOpId} className="border border-[#D4D8DF] rounded-[3px] p-2.5 flex items-center justify-between gap-2 bg-[#F9FAFB]">
                     <div className="space-y-0.5">
                       <div className="font-bold text-slate-900">
                         {op.summaryAr}{" "}
-                        {op.totalAmount != null && <span className="text-blue-700">({fmtCurrency(op.totalAmount)})</span>}
+                        {op.totalAmount != null && <span className="text-[#169F47]">({fmtCurrency(op.totalAmount)})</span>}
                       </div>
                       <div className="text-[11px] text-slate-500">
                         {op.localReceiptNumber} · {fmtDateTime(op.createdAt)} ·{" "}
@@ -547,7 +916,7 @@ export function AppShell({
                     <button
                       onClick={() => void discardOfflineOp(op.clientOpId)}
                       title="حذف من الطابور المحلي"
-                      className="p-1.5 rounded-lg text-red-600 hover:bg-red-50"
+                      className="p-1.5 rounded-[2px] text-red-600 hover:bg-red-50"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -559,10 +928,10 @@ export function AppShell({
         </div>
       )}
 
-      {/* Auto-Lock Overlay (Video 23) */}
+      {/* Auto-Lock Overlay */}
       {isLocked && (
         <div className="no-print fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 text-center space-y-4">
+          <div className="bg-white rounded-[4px] shadow-2xl border border-[#D4D8DF] max-w-sm w-full p-6 text-center space-y-4">
             <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
               <Lock className="w-6 h-6" />
             </div>
@@ -578,13 +947,10 @@ export function AppShell({
                 value={unlockPass}
                 onChange={(e) => setUnlockPass(e.target.value)}
                 placeholder="أدخل كلمة السر أو رمز PIN لفتح القفل"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-center"
+                className="w-full rounded-[3px] border border-[#CBD2DC] px-3 py-2 text-sm text-center"
               />
-              {unlockError && <p className="text-xs text-red-600 font-semibold">{unlockError}</p>}
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-xl bg-blue-700 text-white font-bold text-sm hover:bg-blue-800"
-              >
+              {unlockError && <p className="text-xs text-red-600 font-bold">{unlockError}</p>}
+              <button type="submit" className="w-full py-2 sahl-btn-green text-sm">
                 فتح القفل
               </button>
             </form>

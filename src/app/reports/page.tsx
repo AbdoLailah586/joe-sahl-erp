@@ -3,15 +3,26 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
+import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
-import { TrendingUp, Download } from "lucide-react";
+import { FileText, ArrowRight, Search } from "lucide-react";
+
+type ReportTab =
+  | "daily"
+  | "sales_analysis"
+  | "purchase_analysis"
+  | "tax"
+  | "inventory_value"
+  | "pnl"
+  | "cashflow_cogs";
 
 export default function ReportsPage() {
   const { bootstrap, canAction, canTab, fmtCurrency, fmtQty, fmtDate, fmtDateTime } = useErp();
   const warehouses = bootstrap?.warehouses || [];
   const showCosts = canAction("items.view_cost");
 
-  const [tab, setTab] = useState<"daily" | "sales_analysis" | "inventory_value" | "pnl" | "cashflow_cogs">("daily");
+  const [showDirectory, setShowDirectory] = useState(true);
+  const [tab, setTab] = useState<ReportTab>("daily");
   const [fromDate, setFromDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [toDate, setToDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [warehouseId, setWarehouseId] = useState("all");
@@ -19,394 +30,563 @@ export default function ReportsPage() {
   const [basis, setBasis] = useState<"weighted_avg" | "last_purchase">("weighted_avg");
   const [asOfDate, setAsOfDate] = useState("");
   const [data, setData] = useState<Record<string, unknown> | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Support deep links like /reports?tab=inventory_value
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    const t = sp.get("tab") as ReportTab | null;
+    if (t && ["daily", "sales_analysis", "purchase_analysis", "tax", "inventory_value", "pnl", "cashflow_cogs"].includes(t)) {
+      setTab(t);
+      setShowDirectory(false);
+    }
+  }, []);
 
   const loadReport = useCallback(async () => {
-    const qs = new URLSearchParams({
-      report: tab,
-      from: fromDate,
-      to: toDate,
-      warehouseId,
-      groupBy,
-      basis,
-    });
-    if (asOfDate) qs.set("asOfDate", asOfDate);
-    const res = await fetch(`/api/reports?${qs.toString()}`, { cache: "no-store" });
-    if (res.ok) setData(await res.json());
+    setRefreshing(true);
+    try {
+      const qs = new URLSearchParams({
+        report: tab,
+        from: fromDate,
+        to: toDate,
+        warehouseId,
+        groupBy,
+        basis,
+      });
+      if (asOfDate) qs.set("asOfDate", asOfDate);
+      const res = await fetch(`/api/reports?${qs.toString()}`, { cache: "no-store" });
+      if (res.ok) setData(await res.json());
+    } finally {
+      setRefreshing(false);
+    }
   }, [tab, fromDate, toDate, warehouseId, groupBy, basis, asOfDate]);
 
   useEffect(() => {
-    void loadReport();
-  }, [loadReport]);
+    if (!showDirectory) {
+      void loadReport();
+    }
+  }, [loadReport, showDirectory]);
 
   const pnl = (data?.pnl as Record<string, unknown>) || null;
-  const monthlyCogs = (data?.monthlyCogs as Array<{ month: string; directCogs: number; shippingAndSponsor: number; operatingExpenses: number; loadedCogs: number; salesRevenue: number }>) || [];
+  const taxSummary = (data?.taxSummary as Record<string, number>) || null;
+  const taxRows = (data?.taxRows as Array<Record<string, unknown>>) || [];
+  const monthlyCogs =
+    (data?.monthlyCogs as Array<{
+      month: string;
+      directCogs: number;
+      shippingAndSponsor: number;
+      operatingExpenses: number;
+      loadedCogs: number;
+      salesRevenue: number;
+    }>) || [];
   const batches = (data?.batches as Array<Record<string, unknown>>) || [];
   const maxChartVal = Math.max(1, ...monthlyCogs.map((m) => Math.max(m.loadedCogs, m.salesRevenue)));
 
-  return (
-    <AppShell pageKey="reports" title="التقارير المحاسبية والمالية و COGS">
-      <div className="space-y-4 text-xs">
-        <div className="flex flex-wrap gap-2">
-          {canTab("reports", "daily") && (
-            <button onClick={() => setTab("daily")} className={`px-3.5 py-2 rounded-xl font-bold ${tab === "daily" ? "bg-blue-700 text-white" : "bg-white border"}`}>
-              تقرير الحركة اليومية
-            </button>
-          )}
-          {canTab("reports", "sales_analysis") && (
-            <button onClick={() => setTab("sales_analysis")} className={`px-3.5 py-2 rounded-xl font-bold ${tab === "sales_analysis" ? "bg-blue-700 text-white" : "bg-white border"}`}>
-              تحليل المبيعات
-            </button>
-          )}
-          {canTab("reports", "inventory_value") && (
-            <button onClick={() => setTab("inventory_value")} className={`px-3.5 py-2 rounded-xl font-bold ${tab === "inventory_value" ? "bg-blue-700 text-white" : "bg-white border"}`}>
-              بضاعة المخزن (المتوسط / آخر شراء)
-            </button>
-          )}
-          {showCosts && canTab("reports", "pnl") && (
-            <button onClick={() => setTab("pnl")} className={`px-3.5 py-2 rounded-xl font-bold ${tab === "pnl" ? "bg-emerald-700 text-white" : "bg-white border"}`}>
-              الأرباح والخسائر (P&L)
-            </button>
-          )}
-          {showCosts && canTab("reports", "cashflow_cogs") && (
-            <button onClick={() => setTab("cashflow_cogs")} className={`px-3.5 py-2 rounded-xl font-bold ${tab === "cashflow_cogs" ? "bg-purple-700 text-white" : "bg-white border"}`}>
-              الكاش فلو ونقطة التعادل ومخطط COGS
-            </button>
-          )}
-        </div>
+  const allDirectoryItems: { key: ReportTab; title: string; desc: string; visible: boolean; highlight?: boolean }[] = [
+    {
+      key: "daily",
+      title: "تقرير الحركة اليومية",
+      desc: "يعرض جميع الفواتير والسندات التي تم تسجيلها خلال يوم أو أي فترة",
+      visible: canTab("reports", "daily"),
+      highlight: true,
+    },
+    {
+      key: "sales_analysis",
+      title: "تقرير تحليل المبيعات",
+      desc: "يتيح لك هذا التقرير إمكانية تحليل المبيعات حسب المخزن أو العميل أو المندوب ... وأدوات متعددة أخرى لتحليل المبيعات والمرتجعات كمية وقيمة",
+      visible: canTab("reports", "sales_analysis"),
+    },
+    {
+      key: "purchase_analysis",
+      title: "تقرير تحليل المشتريات",
+      desc: "يتيح لك هذا التقرير إمكانية تحليل المشتريات حسب المخزن أو المورد أو الصنف ... وأدوات متعددة أخرى لتحليل المشتريات والمرتجعات كمية وقيمة",
+      visible: canTab("reports", "sales_analysis"),
+    },
+    {
+      key: "tax",
+      title: "تقرير الضريبة",
+      desc: "يعرض صافى الضريبة المستحقة وتفاصيل ضريبة المخرجات والمدخلات خلال فترة",
+      visible: true,
+    },
+    {
+      key: "pnl",
+      title: "الأرباح والخسائر",
+      desc: "يعرض التقرير تحليل للإيرادات خلال فترة ، إجماليات المبيعات وتكاليفها وأرباحها ، وتحليل للمصروفات ، ثم صافى الأرباح والخسائر",
+      visible: showCosts && canTab("reports", "pnl"),
+    },
+    {
+      key: "inventory_value",
+      title: "تقرير بضاعة المخزن",
+      desc: "يعرض تقييم البضاعة المتاحة في المخازن بسعر متوسط الشراء أو آخر شراء، مع الربح المتوقع",
+      visible: canTab("reports", "inventory_value"),
+    },
+    {
+      key: "cashflow_cogs",
+      title: "الكاش فلو ونقطة التعادل ومخطط COGS",
+      desc: "تحليل دورة رأس المال، نقطة التعادل للدفعات، ومقارنة COGS المباشر والمحمّل بالمصاريف شهرياً",
+      visible: showCosts && canTab("reports", "cashflow_cogs"),
+    },
+  ];
+  const directoryItems = allDirectoryItems.filter((x) => x.visible);
 
-        {/* Filter Bar */}
-        <div className="bg-white p-3 rounded-2xl border border-slate-200 flex flex-wrap gap-2 items-end">
-          {tab !== "inventory_value" ? (
-            <>
+  return (
+    <AppShell pageKey="reports" title="تقارير">
+      <div className="space-y-3 text-xs">
+        <SahlPageHeader
+          title="تقارير"
+          refreshing={refreshing}
+          onRefresh={showDirectory ? undefined : () => void loadReport()}
+          leftActions={
+            !showDirectory ? (
+              <button
+                type="button"
+                onClick={() => setShowDirectory(true)}
+                className="sahl-btn-yellow px-3 py-1.5 flex items-center gap-1"
+              >
+                <ArrowRight className="w-3.5 h-3.5" />
+                <span>رجوع لقائمة التقارير</span>
+              </button>
+            ) : null
+          }
+        />
+
+        {/* SCREENSHOT 5 DIRECTORY VIEW */}
+        {showDirectory ? (
+          <div className="bg-white border border-[#D4D8DF] rounded-[3px] p-3 divide-y divide-slate-100">
+            {directoryItems.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => {
+                  setTab(item.key);
+                  setShowDirectory(false);
+                }}
+                className="w-full py-3 px-2 flex items-center gap-4 text-right hover:bg-[#F5F8FA] transition group"
+              >
+                <div
+                  className={`w-16 h-14 rounded-[2px] border flex items-center justify-center shrink-0 transition ${
+                    item.highlight
+                      ? "bg-[#F3C832] border-[#DBB01E]"
+                      : "bg-[#EAECEF] border-[#D4D8DF] group-hover:bg-[#F3C832] group-hover:border-[#DBB01E]"
+                  }`}
+                >
+                  <FileText className="w-7 h-7 text-slate-800" />
+                </div>
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="text-base font-extrabold text-[#26A9E0] group-hover:underline">
+                    {item.title}
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
+                </div>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {/* Compact Tab Ribbon */}
+            <div className="no-print flex flex-wrap gap-1 border-b border-[#D4D8DF] pb-2">
+              {directoryItems.map((d) => (
+                <button
+                  key={d.key}
+                  onClick={() => setTab(d.key)}
+                  className={`px-3 py-1.5 rounded-[2px] border font-bold ${
+                    tab === d.key ? "bg-[#19B250] border-[#138C3E] text-white" : "sahl-tile"
+                  }`}
+                >
+                  {d.title}
+                </button>
+              ))}
+            </div>
+
+            {/* Filter Strip */}
+            <div className="no-print sahl-panel p-2.5 bg-white flex flex-wrap gap-2 items-end">
+              {tab !== "inventory_value" ? (
+                <>
+                  <div>
+                    <label className="block font-bold mb-1">من</label>
+                    <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="sahl-input px-2.5 py-1.5" />
+                  </div>
+                  <div>
+                    <label className="block font-bold mb-1">إلى</label>
+                    <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="sahl-input px-2.5 py-1.5" />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <label className="block font-bold mb-1">تقييم بسعر</label>
+                    <select value={basis} onChange={(e) => setBasis(e.target.value as "weighted_avg" | "last_purchase")} className="sahl-input px-2.5 py-1.5 font-bold">
+                      <option value="weighted_avg">متوسط سعر الشراء (الأدق)</option>
+                      <option value="last_purchase">آخر سعر شراء (بسعر السوق)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold mb-1">تقييم بتاريخ سابق (اختياري)</label>
+                    <input type="date" value={asOfDate} onChange={(e) => setAsOfDate(e.target.value)} className="sahl-input px-2.5 py-1.5" />
+                  </div>
+                </>
+              )}
               <div>
-                <label className="block font-bold mb-1">من</label>
-                <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="rounded-xl border px-2.5 py-1.5" />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">إلى</label>
-                <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="rounded-xl border px-2.5 py-1.5" />
-              </div>
-            </>
-          ) : (
-            <>
-              <div>
-                <label className="block font-bold mb-1">تقييم بسعر</label>
-                <select value={basis} onChange={(e) => setBasis(e.target.value as "weighted_avg" | "last_purchase")} className="rounded-xl border px-2.5 py-1.5 font-bold">
-                  <option value="weighted_avg">متوسط سعر الشراء (الأدق)</option>
-                  <option value="last_purchase">آخر سعر شراء (بسعر السوق)</option>
+                <label className="block font-bold mb-1">المخزن</label>
+                <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} className="sahl-input px-2.5 py-1.5">
+                  <option value="all">كل المخازن</option>
+                  {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                 </select>
               </div>
-              <div>
-                <label className="block font-bold mb-1">تقييم بتاريخ تاريخي (اختياري)</label>
-                <input type="date" value={asOfDate} onChange={(e) => setAsOfDate(e.target.value)} className="rounded-xl border px-2.5 py-1.5" />
-              </div>
-            </>
-          )}
-          <div>
-            <label className="block font-bold mb-1">المخزن</label>
-            <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} className="rounded-xl border px-2.5 py-1.5">
-              <option value="all">كل المخازن</option>
-              {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-            </select>
-          </div>
-          {tab === "sales_analysis" && (
-            <div>
-              <label className="block font-bold mb-1">تحليل حسب</label>
-              <select value={groupBy} onChange={(e) => setGroupBy(e.target.value)} className="rounded-xl border px-2.5 py-1.5 font-bold">
-                <option value="item">الصنف</option>
-                <option value="category">التصنيف</option>
-                <option value="warehouse">المخزن</option>
-                <option value="account">العميل</option>
-                <option value="sales_rep">مندوب البيع / البائع</option>
-                <option value="cashier">المستخدم / الكاشير</option>
-                <option value="payment_mode">طريقة السداد</option>
-              </select>
-            </div>
-          )}
-          <button onClick={() => void loadReport()} className="px-4 py-1.5 rounded-xl bg-blue-700 text-white font-bold">
-            عرض التقرير
-          </button>
-        </div>
-
-        {/* 1. Daily Movement Report (Video 7) */}
-        {tab === "daily" && data && Boolean(data.summaryByType) && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-              {[
-                { key: "sale", label: "المبيعات" },
-                { key: "sale_return", label: "مرتجع البيع" },
-                { key: "purchase", label: "المشتريات" },
-                { key: "purchase_return", label: "مرتجع الشراء" },
-              ].map((b) => {
-                const s = (data.summaryByType as Record<string, { count: number; total: number; cashTotal: number; creditTotal: number }>)[b.key];
-                return (
-                  <div key={b.key} className="bg-white p-3.5 rounded-2xl border border-slate-200 space-y-1">
-                    <div className="font-extrabold text-slate-800">{b.label} ({s?.count || 0})</div>
-                    <div className="text-base font-extrabold text-blue-800">{fmtCurrency(s?.total || 0)}</div>
-                    <div className="text-[11px] text-slate-500">نقدي: {fmtCurrency(s?.cashTotal || 0)} | آجل: {fmtCurrency(s?.creditTotal || 0)}</div>
-                  </div>
-                );
-              })}
-              {Boolean(data.treasurySummary) && (
-                <div className="bg-cyan-50 p-3.5 rounded-2xl border border-cyan-200 space-y-1">
-                  <div className="font-extrabold text-cyan-950">صافي الخزينة النهائي</div>
-                  <div className="text-base font-extrabold text-cyan-800">
-                    {fmtCurrency(Number((data.treasurySummary as Record<string, number>).finalBalance))}
-                  </div>
-                  <div className="text-[11px] text-cyan-700">
-                    صافي اليوم: {fmtCurrency(Number((data.treasurySummary as Record<string, number>).netDay))}
-                  </div>
+              {(tab === "sales_analysis" || tab === "purchase_analysis") && (
+                <div>
+                  <label className="block font-bold mb-1">تحليل حسب</label>
+                  <select value={groupBy} onChange={(e) => setGroupBy(e.target.value)} className="sahl-input px-2.5 py-1.5 font-bold">
+                    <option value="item">الصنف</option>
+                    <option value="category">التصنيف</option>
+                    <option value="warehouse">المخزن</option>
+                    <option value="account">{tab === "purchase_analysis" ? "المورد" : "العميل"}</option>
+                    <option value="sales_rep">المندوب</option>
+                    <option value="cashier">المستخدم / الكاشير</option>
+                    <option value="payment_mode">طريقة السداد</option>
+                  </select>
                 </div>
               )}
+              <button onClick={() => void loadReport()} className="sahl-btn-yellow px-4 py-1.5 flex items-center gap-1">
+                <Search className="w-3.5 h-3.5" />
+                <span>عرض التقرير</span>
+              </button>
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
-              <table className="w-full text-right">
-                <thead className="bg-slate-50 border-b font-bold">
-                  <tr>
-                    <th className="p-2">التاريخ</th>
-                    <th className="p-2">النوع</th>
-                    <th className="p-2">الفاتورة</th>
-                    <th className="p-2">الصنف</th>
-                    <th className="p-2">الكمية</th>
-                    <th className="p-2">النهائي</th>
-                    {showCosts && <th className="p-2">الربح</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {((data.itemDetails as Array<Record<string, unknown>>) || []).map((l) => (
-                    <tr key={String(l.id)}>
-                      <td className="p-2">{fmtDateTime(String(l.invoiceDate))}</td>
-                      <td className="p-2">{String(l.invoiceType)}</td>
-                      <td className="p-2 font-bold">#{String(l.invoiceNumber)}</td>
-                      <td className="p-2 font-bold">{String(l.itemName)}</td>
-                      <td className="p-2">{fmtQty(Number(l.quantity))}</td>
-                      <td className="p-2 font-bold">{fmtCurrency(Number(l.lineFinal))}</td>
-                      {showCosts && <td className="p-2 text-emerald-700 font-bold">{fmtCurrency(Number(l.lineProfit))}</td>}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* 2. Sales Analysis (Video 4) */}
-        {tab === "sales_analysis" && data && Boolean(data.rows) && (
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
-            <table className="w-full text-right">
-              <thead className="bg-slate-50 border-b font-bold">
-                <tr>
-                  <th className="p-2.5">البند</th>
-                  <th className="p-2.5">الفواتير</th>
-                  <th className="p-2.5">الكمية المباعة</th>
-                  <th className="p-2.5">المرتجع</th>
-                  <th className="p-2.5">الخصم</th>
-                  <th className="p-2.5">صافي المبيعات</th>
-                  {showCosts && <th className="p-2.5">التكلفة</th>}
-                  {showCosts && <th className="p-2.5">الربح</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {((data.rows as Array<Record<string, unknown>>) || []).map((r) => (
-                  <tr key={String(r.key)} className="hover:bg-slate-50">
-                    <td className="p-2.5 font-bold">{String(r.label)}</td>
-                    <td className="p-2.5">{String(r.invoiceCount)}</td>
-                    <td className="p-2.5">{fmtQty(Number(r.qtySold))}</td>
-                    <td className="p-2.5 text-rose-600">{fmtQty(Number(r.qtyReturned))}</td>
-                    <td className="p-2.5">{fmtCurrency(Number(r.discountTotal))}</td>
-                    <td className="p-2.5 font-extrabold text-blue-800">{fmtCurrency(Number(r.netSales))}</td>
-                    {showCosts && <td className="p-2.5">{fmtCurrency(Number(r.costTotal))}</td>}
-                    {showCosts && <td className="p-2.5 font-extrabold text-emerald-700">{fmtCurrency(Number(r.profitTotal))}</td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* 3. Warehouse Stock Valuation (Video 1 & 13) */}
-        {tab === "inventory_value" && data && Boolean(data.rows) && (
-          <div className="space-y-3">
-            {Boolean(data.totals) && (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <div className="bg-white p-3.5 rounded-2xl border">
-                  <span className="text-slate-500">إجمالي الوحدات</span>
-                  <div className="text-lg font-extrabold">{fmtQty(Number((data.totals as Record<string, number>).totalQty))}</div>
+            {/* 1. Daily Movement Report */}
+            {tab === "daily" && data && Boolean(data.summaryByType) && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5">
+                  {[
+                    { key: "sale", label: "المبيعات" },
+                    { key: "sale_return", label: "مرتجع البيع" },
+                    { key: "purchase", label: "المشتريات" },
+                    { key: "purchase_return", label: "مرتجع الشراء" },
+                  ].map((b) => {
+                    const s = (data.summaryByType as Record<string, { count: number; total: number; cashTotal: number; creditTotal: number }>)[b.key];
+                    return (
+                      <div key={b.key} className="sahl-panel p-3 space-y-1 bg-white">
+                        <div className="font-extrabold text-slate-800">{b.label} ({s?.count || 0})</div>
+                        <div className="text-base font-black text-[#169F47]">{fmtCurrency(s?.total || 0)}</div>
+                        <div className="text-[11px] text-slate-500">نقدي: {fmtCurrency(s?.cashTotal || 0)} | آجل: {fmtCurrency(s?.creditTotal || 0)}</div>
+                      </div>
+                    );
+                  })}
+                  {Boolean(data.treasurySummary) && (
+                    <div className="bg-[#19B250] text-white border border-[#138C3E] rounded-[3px] p-3 space-y-1">
+                      <div className="font-extrabold">صافى الخزينة النهائى</div>
+                      <div className="text-base font-black">
+                        {fmtCurrency(Number((data.treasurySummary as Record<string, number>).finalBalance))}
+                      </div>
+                      <div className="text-[11px] opacity-90">
+                        صافي اليوم: {fmtCurrency(Number((data.treasurySummary as Record<string, number>).netDay))}
+                      </div>
+                    </div>
+                  )}
                 </div>
-                {showCosts && (
-                  <div className="bg-white p-3.5 rounded-2xl border">
-                    <span className="text-slate-500">إجمالي بسعر الشراء</span>
-                    <div className="text-lg font-extrabold text-slate-900">{fmtCurrency(Number((data.totals as Record<string, number>).totalBuy))}</div>
-                  </div>
-                )}
-                <div className="bg-white p-3.5 rounded-2xl border">
-                  <span className="text-slate-500">إجمالي بسعر البيع</span>
-                  <div className="text-lg font-extrabold text-blue-800">{fmtCurrency(Number((data.totals as Record<string, number>).totalSell))}</div>
+
+                <div className="sahl-panel overflow-x-auto bg-white">
+                  <table className="sahl-grid">
+                    <thead>
+                      <tr>
+                        <th>التاريخ</th>
+                        <th>النوع</th>
+                        <th>الفاتورة</th>
+                        <th>الصنف</th>
+                        <th>الكمية</th>
+                        <th>النهائي</th>
+                        {showCosts && <th>الربح</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {((data.itemDetails as Array<Record<string, unknown>>) || []).map((l) => (
+                        <tr key={String(l.id)} className="h-7">
+                          <td>{fmtDateTime(String(l.invoiceDate))}</td>
+                          <td>{String(l.invoiceType)}</td>
+                          <td className="font-bold font-mono">#{String(l.invoiceNumber)}</td>
+                          <td className="font-bold">{String(l.itemName)}</td>
+                          <td>{fmtQty(Number(l.quantity))}</td>
+                          <td className="font-bold">{fmtCurrency(Number(l.lineFinal))}</td>
+                          {showCosts && <td className="text-[#169F47] font-bold">{fmtCurrency(Number(l.lineProfit))}</td>}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                {showCosts && (
-                  <div className="bg-emerald-50 p-3.5 rounded-2xl border border-emerald-200">
-                    <span className="text-emerald-800">الربح التوقعي للمخزون</span>
-                    <div className="text-lg font-extrabold text-emerald-700">{fmtCurrency(Number((data.totals as Record<string, number>).expectedProfit))}</div>
-                  </div>
-                )}
               </div>
             )}
 
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto max-h-[60vh]">
-              <table className="w-full text-right">
-                <thead className="bg-slate-50 border-b font-bold sticky top-0">
-                  <tr>
-                    <th className="p-2">الصنف</th>
-                    <th className="p-2">التصنيف</th>
-                    <th className="p-2">الكمية</th>
-                    {showCosts && <th className="p-2">سعر الشراء</th>}
-                    {showCosts && <th className="p-2">إجمالي الشراء</th>}
-                    <th className="p-2">سعر البيع</th>
-                    <th className="p-2">إجمالي البيع</th>
-                    {showCosts && <th className="p-2">الربح التوقعي</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {((data.rows as Array<Record<string, unknown>>) || []).slice(0, 200).map((r) => (
-                    <tr key={String(r.id)}>
-                      <td className="p-2 font-bold">{String(r.nameAr)}</td>
-                      <td className="p-2">{String(r.categoryName)}</td>
-                      <td className="p-2 font-bold">{fmtQty(Number(r.quantity))}</td>
-                      {showCosts && <td className="p-2">{fmtCurrency(Number(r.unitBuyPrice))}</td>}
-                      {showCosts && <td className="p-2">{fmtCurrency(Number(r.totalBuy))}</td>}
-                      <td className="p-2">{fmtCurrency(Number(r.unitSellPrice))}</td>
-                      <td className="p-2 font-bold text-blue-800">{fmtCurrency(Number(r.totalSell))}</td>
-                      {showCosts && <td className="p-2 font-bold text-emerald-700">{fmtCurrency(Number(r.expectedProfit))}</td>}
+            {/* 2 & 3. Sales / Purchase Analysis */}
+            {(tab === "sales_analysis" || tab === "purchase_analysis") && data && Boolean(data.rows) && (
+              <div className="sahl-panel overflow-x-auto bg-white">
+                <table className="sahl-grid">
+                  <thead>
+                    <tr>
+                      <th>البند</th>
+                      <th>الفواتير</th>
+                      <th>{tab === "purchase_analysis" ? "الكمية المشتراة" : "الكمية المباعة"}</th>
+                      <th>المرتجع</th>
+                      <th>الخصم</th>
+                      <th>{tab === "purchase_analysis" ? "صافي المشتريات" : "صافي المبيعات"}</th>
+                      {showCosts && <th>التكلفة</th>}
+                      {showCosts && tab === "sales_analysis" && <th>الربح</th>}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* 4. P&L Report (Video 8) */}
-        {tab === "pnl" && pnl && (
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 max-w-2xl space-y-3">
-            <div className="flex justify-between items-center border-b pb-2">
-              <h3 className="font-extrabold text-base">تقرير الأرباح والخسائر التفصيلي</h3>
-              <Link href="/invoices" className="px-3 py-1 rounded-lg bg-blue-50 text-blue-700 font-bold">
-                تقرير تفصيلي (الفواتير)
-              </Link>
-            </div>
-            <div className="space-y-2">
-              <div className="flex justify-between"><span>إجمالي المبيعات:</span><strong>{fmtCurrency(Number(pnl.grossSales))}</strong></div>
-              <div className="flex justify-between text-rose-600"><span>(-) مرتجعات المبيعات:</span><strong>{fmtCurrency(Number(pnl.salesReturns))}</strong></div>
-              <div className="flex justify-between bg-slate-50 px-3 py-1.5 rounded-lg font-extrabold"><span>صافي المبيعات:</span><span>{fmtCurrency(Number(pnl.netSales))}</span></div>
-              <div className="flex justify-between text-slate-600"><span>(-) صافي تكلفة المبيعات (COGS المباشر):</span><strong>{fmtCurrency(Number(pnl.netCogs))}</strong></div>
-              <div className="flex justify-between bg-blue-50 px-3 py-2 rounded-lg font-extrabold text-blue-900">
-                <span>مجمل ربح المتاجرة:</span>
-                <span>{fmtCurrency(Number(pnl.grossProfit))}</span>
+                  </thead>
+                  <tbody>
+                    {((data.rows as Array<Record<string, unknown>>) || []).map((r) => (
+                      <tr key={String(r.key)} className="h-7">
+                        <td className="font-bold">{String(r.label)}</td>
+                        <td>{String(r.invoiceCount)}</td>
+                        <td>{fmtQty(Number(r.qtySold))}</td>
+                        <td className="text-rose-700">{fmtQty(Number(r.qtyReturned))}</td>
+                        <td>{fmtCurrency(Number(r.discountTotal))}</td>
+                        <td className="font-black text-[#169F47]">{fmtCurrency(Number(r.netSales))}</td>
+                        {showCosts && <td>{fmtCurrency(Number(r.costTotal))}</td>}
+                        {showCosts && tab === "sales_analysis" && <td className="font-black text-[#15803D]">{fmtCurrency(Number(r.profitTotal))}</td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              <div className="flex justify-between text-emerald-700"><span>(+) إيرادات البنود الأخرى (صيانة/خدمات):</span><strong>{fmtCurrency(Number(pnl.otherRevenue))}</strong></div>
-              <div className="flex justify-between text-rose-700"><span>(-) مصاريف التشغيل الثابتة:</span><strong>{fmtCurrency(Number(pnl.operatingExpenses))}</strong></div>
-              <div className="flex justify-between text-rose-700"><span>(-) مصاريف شحن البضاعة:</span><strong>{fmtCurrency(Number(pnl.shippingExpenses))}</strong></div>
-              <div className="flex justify-between text-rose-700"><span>(-) مصاريف الدعاية والـ Sponsor:</span><strong>{fmtCurrency(Number(pnl.sponsorExpenses))}</strong></div>
-              <div className="flex justify-between text-rose-700"><span>(-) مصاريف إدارية:</span><strong>{fmtCurrency(Number(pnl.adminExpenses))}</strong></div>
-              <div className={`flex justify-between px-4 py-3 rounded-xl text-base font-extrabold ${Number(pnl.netProfit) >= 0 ? "bg-emerald-600 text-white" : "bg-red-600 text-white"}`}>
-                <span>صافي الربح النهائي:</span>
-                <span>{fmtCurrency(Number(pnl.netProfit))}</span>
-              </div>
-            </div>
-          </div>
-        )}
+            )}
 
-        {/* 5. Cash Flow, Break-Even & Monthly COGS Incline Chart (Voice 1) */}
-        {tab === "cashflow_cogs" && (
-          <div className="space-y-4">
-            {/* Monthly COGS Incline Chart + Table */}
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-3">
-              <h3 className="font-extrabold text-sm flex items-center gap-1.5">
-                <TrendingUp className="w-4 h-4 text-purple-700" />
-                <span>تطور تكلفة البضاعة المباعة (COGS) والمصاريف المحملة — آخر 6 شهور</span>
-              </h3>
-              <div className="grid grid-cols-6 gap-2 items-end h-44 bg-slate-50 p-3 rounded-xl border">
-                {monthlyCogs.map((m) => {
-                  const directH = Math.round((m.directCogs / maxChartVal) * 100);
-                  const loadedH = Math.round((m.loadedCogs / maxChartVal) * 100);
-                  return (
-                    <div key={m.month} className="flex flex-col items-center gap-1 h-full justify-end">
-                      <div className="flex items-end gap-1 w-full justify-center h-32">
-                        <div style={{ height: `${Math.max(4, directH)}%` }} className="w-5 bg-blue-600 rounded-t" title={`COGS مباشر: ${fmtCurrency(m.directCogs)}`} />
-                        <div style={{ height: `${Math.max(4, loadedH)}%` }} className="w-5 bg-purple-600 rounded-t" title={`COGS محمّل: ${fmtCurrency(m.loadedCogs)}`} />
-                      </div>
-                      <span className="text-[10px] font-bold text-slate-600">{m.month}</span>
+            {/* 4. Tax Report */}
+            {tab === "tax" && taxSummary && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <div className="sahl-panel p-3 bg-white">
+                    <div className="font-bold text-slate-600">صافي ضريبة المخرجات (المبيعات)</div>
+                    <div className="text-lg font-black text-slate-900">{fmtCurrency(taxSummary.netOutputTax)}</div>
+                  </div>
+                  <div className="sahl-panel p-3 bg-white">
+                    <div className="font-bold text-slate-600">صافي ضريبة المدخلات (المشتريات)</div>
+                    <div className="text-lg font-black text-slate-900">{fmtCurrency(taxSummary.netInputTax)}</div>
+                  </div>
+                  <div className="bg-[#19B250] text-white border border-[#138C3E] rounded-[3px] p-3">
+                    <div className="font-bold">صافي الضريبة المستحقة للفترة</div>
+                    <div className="text-lg font-black">{fmtCurrency(taxSummary.netPayableTax)}</div>
+                  </div>
+                </div>
+                <div className="sahl-panel overflow-x-auto bg-white">
+                  <table className="sahl-grid">
+                    <thead>
+                      <tr>
+                        <th>رقم الفاتورة</th>
+                        <th>النوع</th>
+                        <th>التاريخ</th>
+                        <th>الحساب</th>
+                        <th>قبل الضريبة</th>
+                        <th>قيمة الضريبة</th>
+                        <th>الإجمالي</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {taxRows.map((r) => (
+                        <tr key={String(r.id)} className="h-7">
+                          <td className="font-mono font-bold">#{String(r.invoiceNumber)}</td>
+                          <td>{String(r.invoiceType)}</td>
+                          <td>{fmtDateTime(String(r.invoiceDate))}</td>
+                          <td>{String(r.accountName)}</td>
+                          <td>{fmtCurrency(Number(r.subtotal))}</td>
+                          <td className="font-bold text-rose-700">{fmtCurrency(Number(r.taxAmount))}</td>
+                          <td className="font-black">{fmtCurrency(Number(r.total))}</td>
+                        </tr>
+                      ))}
+                      {taxRows.length === 0 && (
+                        <tr><td colSpan={7} className="p-6 text-center text-slate-400">لا توجد فواتير خاضعة للضريبة في الفترة المحددة.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* 5. Warehouse Stock Valuation */}
+            {tab === "inventory_value" && data && Boolean(data.rows) && (
+              <div className="space-y-3">
+                {Boolean(data.totals) && (
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+                    <div className="sahl-panel p-3 bg-white">
+                      <span className="text-slate-500">إجمالي الوحدات</span>
+                      <div className="text-lg font-black">{fmtQty(Number((data.totals as Record<string, number>).totalQty))}</div>
                     </div>
-                  );
-                })}
-              </div>
-              <table className="w-full text-right">
-                <thead className="bg-slate-50 border-b font-bold">
-                  <tr>
-                    <th className="p-2">الشهر</th>
-                    <th className="p-2">إيراد المبيعات</th>
-                    <th className="p-2">COGS مباشر</th>
-                    <th className="p-2">شحن + سبونسر</th>
-                    <th className="p-2">تشغيلية ثابتة</th>
-                    <th className="p-2">إجمالي COGS المحمّل</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {monthlyCogs.map((m) => (
-                    <tr key={m.month}>
-                      <td className="p-2 font-bold">{m.month}</td>
-                      <td className="p-2 font-bold text-emerald-700">{fmtCurrency(m.salesRevenue)}</td>
-                      <td className="p-2 text-blue-800">{fmtCurrency(m.directCogs)}</td>
-                      <td className="p-2 text-amber-700">{fmtCurrency(m.shippingAndSponsor)}</td>
-                      <td className="p-2">{fmtCurrency(m.operatingExpenses)}</td>
-                      <td className="p-2 font-extrabold text-purple-800">{fmtCurrency(m.loadedCogs)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                    {showCosts && (
+                      <div className="sahl-panel p-3 bg-white">
+                        <span className="text-slate-500">إجمالي بسعر الشراء</span>
+                        <div className="text-lg font-black">{fmtCurrency(Number((data.totals as Record<string, number>).totalBuy))}</div>
+                      </div>
+                    )}
+                    <div className="bg-[#F3C832] border border-[#DBB01E] rounded-[3px] p-3">
+                      <span className="font-bold text-slate-800">إجمالي بسعر البيع</span>
+                      <div className="text-lg font-black text-slate-950">{fmtCurrency(Number((data.totals as Record<string, number>).totalSell))}</div>
+                    </div>
+                    {showCosts && (
+                      <div className="bg-[#19B250] text-white border border-[#138C3E] rounded-[3px] p-3">
+                        <span className="font-bold">الربح التوقعي للمخزون</span>
+                        <div className="text-lg font-black">{fmtCurrency(Number((data.totals as Record<string, number>).expectedProfit))}</div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
-            {/* Inventory Capital Cycle & Break-Even Batches */}
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-2 overflow-x-auto">
-              <h3 className="font-extrabold text-sm">دورة رأس المال ونقطة التعادل لكل دفعة بضاعة</h3>
-              <table className="w-full text-right">
-                <thead className="bg-slate-50 border-b font-bold">
-                  <tr>
-                    <th className="p-2">الصنف</th>
-                    <th className="p-2">تاريخ الدخول</th>
-                    <th className="p-2">عمر البضاعة</th>
-                    <th className="p-2">الداخل / المتبقي</th>
-                    <th className="p-2">التكلفة الكلية</th>
-                    <th className="p-2">العائد المحصّل</th>
-                    <th className="p-2">تغطية رأس المال</th>
-                    <th className="p-2">محاكي العرض</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {batches.slice(0, 60).map((b) => (
-                    <tr key={String(b.id)}>
-                      <td className="p-2 font-bold">{String(b.itemName)}</td>
-                      <td className="p-2">{fmtDate(String(b.receivedAt))}</td>
-                      <td className="p-2">{String(b.agingDays)} يوم</td>
-                      <td className="p-2">{fmtQty(Number(b.initialQty))} / <strong>{fmtQty(Number(b.remainingQty))}</strong></td>
-                      <td className="p-2">{fmtCurrency(Number(b.totalCost))}</td>
-                      <td className="p-2 font-bold text-blue-800">{fmtCurrency(Number(b.revenueCollected))}</td>
-                      <td className="p-2">
-                        <span className={`px-2 py-0.5 rounded-full font-bold ${b.isBreakEvenReached ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
-                          {String(b.recoveryPct)}% {b.isBreakEvenReached ? "(مغطاة)" : ""}
-                        </span>
-                      </td>
-                      <td className="p-2">
-                        <Link href={`/items/${b.itemId}`} className="text-indigo-700 font-bold hover:underline">
-                          اقتراح عرض
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                <div className="sahl-panel overflow-x-auto max-h-[60vh] bg-white">
+                  <table className="sahl-grid">
+                    <thead className="sticky top-0 z-10">
+                      <tr>
+                        <th>الصنف</th>
+                        <th>التصنيف</th>
+                        <th>الكمية</th>
+                        {showCosts && <th>سعر الشراء</th>}
+                        {showCosts && <th>إجمالي الشراء</th>}
+                        <th>سعر البيع</th>
+                        <th>إجمالي البيع</th>
+                        {showCosts && <th>الربح التوقعي</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {((data.rows as Array<Record<string, unknown>>) || []).slice(0, 200).map((r) => (
+                        <tr key={String(r.id)} className="h-7">
+                          <td className="font-bold">{String(r.nameAr)}</td>
+                          <td>{String(r.categoryName)}</td>
+                          <td className="font-bold">{fmtQty(Number(r.quantity))}</td>
+                          {showCosts && <td>{fmtCurrency(Number(r.unitBuyPrice))}</td>}
+                          {showCosts && <td>{fmtCurrency(Number(r.totalBuy))}</td>}
+                          <td>{fmtCurrency(Number(r.unitSellPrice))}</td>
+                          <td className="font-bold">{fmtCurrency(Number(r.totalSell))}</td>
+                          {showCosts && <td className="font-black text-[#169F47]">{fmtCurrency(Number(r.expectedProfit))}</td>}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* 6. P&L */}
+            {tab === "pnl" && pnl && (
+              <div className="sahl-panel p-4 max-w-2xl space-y-2.5 bg-white">
+                <div className="flex justify-between items-center border-b pb-2">
+                  <h3 className="font-extrabold text-sm">تقرير الأرباح والخسائر التفصيلي</h3>
+                  <Link href="/invoices" className="sahl-tile px-3 py-1">تقرير تفصيلي (الفواتير)</Link>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex justify-between"><span>إجمالي المبيعات:</span><strong>{fmtCurrency(Number(pnl.grossSales))}</strong></div>
+                  <div className="flex justify-between text-rose-700"><span>(-) مرتجعات المبيعات:</span><strong>{fmtCurrency(Number(pnl.salesReturns))}</strong></div>
+                  <div className="flex justify-between bg-[#F4F5F7] px-3 py-1.5 font-extrabold"><span>صافي المبيعات:</span><span>{fmtCurrency(Number(pnl.netSales))}</span></div>
+                  <div className="flex justify-between text-slate-600"><span>(-) صافي تكلفة المبيعات (COGS المباشر):</span><strong>{fmtCurrency(Number(pnl.netCogs))}</strong></div>
+                  <div className="flex justify-between bg-[#E8FAEE] px-3 py-2 font-black text-[#0E6D31]">
+                    <span>مجمل ربح المتاجرة:</span>
+                    <span>{fmtCurrency(Number(pnl.grossProfit))}</span>
+                  </div>
+                  <div className="flex justify-between text-[#169F47]"><span>(+) إيرادات البنود الأخرى (صيانة/خدمات):</span><strong>{fmtCurrency(Number(pnl.otherRevenue))}</strong></div>
+                  <div className="flex justify-between text-rose-700"><span>(-) مصاريف التشغيل الثابتة:</span><strong>{fmtCurrency(Number(pnl.operatingExpenses))}</strong></div>
+                  <div className="flex justify-between text-rose-700"><span>(-) مصاريف شحن البضاعة:</span><strong>{fmtCurrency(Number(pnl.shippingExpenses))}</strong></div>
+                  <div className="flex justify-between text-rose-700"><span>(-) مصاريف الدعاية والـ Sponsor:</span><strong>{fmtCurrency(Number(pnl.sponsorExpenses))}</strong></div>
+                  <div className="flex justify-between text-rose-700"><span>(-) مصاريف إدارية:</span><strong>{fmtCurrency(Number(pnl.adminExpenses))}</strong></div>
+                  <div className={`flex justify-between px-4 py-3 rounded-[2px] text-sm font-black ${Number(pnl.netProfit) >= 0 ? "bg-[#19B250] text-white" : "bg-red-600 text-white"}`}>
+                    <span>صافي الربح النهائي:</span>
+                    <span>{fmtCurrency(Number(pnl.netProfit))}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 7. Cash Flow, Break-Even & Monthly COGS Incline Chart */}
+            {tab === "cashflow_cogs" && (
+              <div className="space-y-3">
+                <div className="sahl-panel p-4 space-y-3 bg-white">
+                  <h3 className="font-extrabold text-sm">
+                    تطور تكلفة البضاعة المباعة (COGS) والمصاريف المحملة — آخر 6 شهور
+                  </h3>
+                  <div className="grid grid-cols-6 gap-2 items-end h-44 bg-[#F5F6F8] p-3 rounded-[2px] border border-[#D4D8DF]">
+                    {monthlyCogs.map((m) => {
+                      const directH = Math.round((m.directCogs / maxChartVal) * 100);
+                      const loadedH = Math.round((m.loadedCogs / maxChartVal) * 100);
+                      return (
+                        <div key={m.month} className="flex flex-col items-center gap-1 h-full justify-end">
+                          <div className="flex items-end gap-1 w-full justify-center h-32">
+                            <div style={{ height: `${Math.max(4, directH)}%` }} className="w-5 bg-[#26A9E0] rounded-t-[2px]" title={`COGS مباشر: ${fmtCurrency(m.directCogs)}`} />
+                            <div style={{ height: `${Math.max(4, loadedH)}%` }} className="w-5 bg-[#19B250] rounded-t-[2px]" title={`COGS محمّل: ${fmtCurrency(m.loadedCogs)}`} />
+                          </div>
+                          <span className="text-[10px] font-bold text-slate-600">{m.month}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <table className="sahl-grid">
+                    <thead>
+                      <tr>
+                        <th>الشهر</th>
+                        <th>إيراد المبيعات</th>
+                        <th>COGS مباشر</th>
+                        <th>شحن + سبونسر</th>
+                        <th>مصاريف ثابتة</th>
+                        <th>COGS المحمّل الكلي</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {monthlyCogs.map((m) => (
+                        <tr key={m.month} className="h-7">
+                          <td className="font-mono font-bold">{m.month}</td>
+                          <td className="font-bold">{fmtCurrency(m.salesRevenue)}</td>
+                          <td>{fmtCurrency(m.directCogs)}</td>
+                          <td className="text-amber-700">{fmtCurrency(m.shippingAndSponsor)}</td>
+                          <td className="text-rose-700">{fmtCurrency(m.operatingExpenses)}</td>
+                          <td className="font-black text-[#169F47]">{fmtCurrency(m.loadedCogs)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="sahl-panel p-4 space-y-2.5 bg-white">
+                  <h3 className="font-extrabold text-sm">متابعة الكاش فلو ونقطة التعادل لدفعات المخزون</h3>
+                  <div className="overflow-x-auto">
+                    <table className="sahl-grid">
+                      <thead>
+                        <tr>
+                          <th>الصنف</th>
+                          <th>تاريخ الشراء</th>
+                          <th>العمر (أيام)</th>
+                          <th>المتبقي / الأصلي</th>
+                          <th>التكلفة الكلية</th>
+                          <th>المحصّل حتى الآن</th>
+                          <th>نسبة التغطية</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {batches.map((b) => (
+                          <tr key={String(b.id)} className="h-7">
+                            <td>
+                              <Link href={`/items/${b.itemId}`} className="font-bold text-[#26A9E0] hover:underline">
+                                {String(b.itemName)}
+                              </Link>
+                            </td>
+                            <td>{fmtDate(String(b.receivedAt))}</td>
+                            <td className="font-extrabold">{String(b.agingDays)} يوم</td>
+                            <td>{fmtQty(Number(b.remainingQty))} / {fmtQty(Number(b.initialQty))}</td>
+                            <td>{fmtCurrency(Number(b.totalCost))}</td>
+                            <td className="font-bold text-[#169F47]">{fmtCurrency(Number(b.revenueCollected))}</td>
+                            <td>
+                              <div className="flex items-center gap-2">
+                                <div className="w-20 h-2 bg-slate-200 rounded-full overflow-hidden">
+                                  <div
+                                    style={{ width: `${Number(b.recoveryPct)}%` }}
+                                    className={`h-full ${b.isBreakEvenReached ? "bg-[#19B250]" : "bg-[#F3C832]"}`}
+                                  />
+                                </div>
+                                <span className="font-extrabold">{String(b.recoveryPct)}%</span>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

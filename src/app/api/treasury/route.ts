@@ -135,6 +135,34 @@ export async function GET(req: NextRequest) {
     .from(recurringExpenseLogs)
     .where(eq(recurringExpenseLogs.monthKey, monthKey));
 
+  const periodVouchers = allVouchers.filter((v) => {
+    if (!allowedIds.has(v.treasuryId)) return false;
+    if (treasuryId !== "all" && v.treasuryId !== treasuryId) return false;
+    const dt = new Date(v.voucherDate);
+    return dt >= startDate && dt <= endDate;
+  });
+
+  const breakdownMap = new Map<
+    string,
+    { id: string; name: string; kind: string; costGroup: string; totalAmount: number; count: number }
+  >();
+  for (const v of periodVouchers) {
+    if (v.targetKind !== "category" || !v.categoryId) continue;
+    const c = catMap.get(v.categoryId);
+    const key = `${v.voucherType}-${v.categoryId}`;
+    const prev = breakdownMap.get(key) ?? {
+      id: v.categoryId,
+      name: c?.name || "بند عام",
+      kind: v.voucherType,
+      costGroup: c?.costGroup || "operating",
+      totalAmount: 0,
+      count: 0,
+    };
+    prev.totalAmount = round2(prev.totalAmount + Number(v.amount));
+    prev.count += 1;
+    breakdownMap.set(key, prev);
+  }
+
   return NextResponse.json({
     summary: Array.from(summaryMap.values()),
     transactions: filteredTxs,
@@ -148,6 +176,7 @@ export async function GET(req: NextRequest) {
         categoryName: v.categoryId ? catMap.get(v.categoryId)?.name || "" : "",
       })),
     expenseCategories: expCats.map((c) => ({ ...c, defaultAmount: Number(c.defaultAmount) })),
+    categoryBreakdown: Array.from(breakdownMap.values()),
     recurringExpenses: recurringRows.map((r) => ({
       ...r,
       expectedAmount: Number(r.expectedAmount),
@@ -163,6 +192,93 @@ export async function POST(req: NextRequest) {
   if (!canPerformAction(ctx, "treasury.voucher")) return forbiddenResponse();
 
   const body = await req.json();
+
+  if (body.mode === "transfer") {
+    const fromTreasuryId = String(body.fromTreasuryId || "");
+    const toTreasuryId = String(body.toTreasuryId || "");
+    const amount = Math.max(0, Number(body.amount || 0));
+    const notes = String(body.notes || "تحويل بين الخزائن").trim();
+    if (!fromTreasuryId || !toTreasuryId || fromTreasuryId === toTreasuryId) {
+      return NextResponse.json({ error: "يرجى اختيار خزينة مصدر وخزينة وجهة مختلفتين" }, { status: 400 });
+    }
+    if (!isTreasuryAllowed(ctx, fromTreasuryId) || !isTreasuryAllowed(ctx, toTreasuryId)) {
+      return forbiddenResponse("إحدى الخزائن المختارة غير مسموحة لحسابك");
+    }
+    if (amount <= 0) {
+      return NextResponse.json({ error: "مبلغ التحويل يجب أن يكون أكبر من صفر" }, { status: 400 });
+    }
+
+    const transferId = `trf-${crypto.randomUUID().slice(0, 12)}`;
+    const txDate = body.txDate ? new Date(body.txDate) : new Date();
+    const refNo = `TRF-${Date.now().toString().slice(-5)}`;
+
+    await db.transaction(async (tx) => {
+      // Deterministic lock ordering to avoid deadlocks
+      const [firstId, secondId] = [fromTreasuryId, toTreasuryId].sort();
+      const firstRow = await tx.execute<{ id: string; name: string; current_balance: string }>(
+        sql`SELECT id, name, current_balance FROM treasuries WHERE id = ${firstId} FOR UPDATE`
+      );
+      const secondRow = await tx.execute<{ id: string; name: string; current_balance: string }>(
+        sql`SELECT id, name, current_balance FROM treasuries WHERE id = ${secondId} FOR UPDATE`
+      );
+      const rowMap = new Map<string, { name: string; balance: number }>();
+      for (const r of [...firstRow.rows, ...secondRow.rows]) {
+        rowMap.set(r.id, { name: r.name, balance: Number(r.current_balance ?? 0) });
+      }
+      const fromInfo = rowMap.get(fromTreasuryId);
+      const toInfo = rowMap.get(toTreasuryId);
+      if (!fromInfo || !toInfo) throw new Error("خزينة غير موجودة");
+
+      const nextFrom = round2(fromInfo.balance - amount);
+      const nextTo = round2(toInfo.balance + amount);
+
+      await tx.update(treasuries).set({ currentBalance: String(nextFrom) }).where(eq(treasuries.id, fromTreasuryId));
+      await tx.update(treasuries).set({ currentBalance: String(nextTo) }).where(eq(treasuries.id, toTreasuryId));
+
+      await tx.insert(treasuryTransactions).values([
+        {
+          id: `tt-${crypto.randomUUID().slice(0, 14)}`,
+          treasuryId: fromTreasuryId,
+          refType: "transfer_out",
+          refId: transferId,
+          refNumber: refNo,
+          amountIn: "0",
+          amountOut: String(amount),
+          balanceAfter: String(nextFrom),
+          notes: `${notes} → إلى ${toInfo.name}`,
+          txDate,
+          createdBy: ctx.effectiveUser.id,
+        },
+        {
+          id: `tt-${crypto.randomUUID().slice(0, 14)}`,
+          treasuryId: toTreasuryId,
+          refType: "transfer_in",
+          refId: transferId,
+          refNumber: refNo,
+          amountIn: String(amount),
+          amountOut: "0",
+          balanceAfter: String(nextTo),
+          notes: `${notes} ← من ${fromInfo.name}`,
+          txDate,
+          createdBy: ctx.effectiveUser.id,
+        },
+      ]);
+
+      await tx.insert(auditLogs).values({
+        id: `aud-${crypto.randomUUID().slice(0, 16)}`,
+        actorUserId: ctx.effectiveUser.id,
+        actorName: ctx.effectiveUser.displayName,
+        action: "treasury_transfer",
+        entityType: "treasury",
+        entityId: transferId,
+        afterJson: { fromTreasuryId, toTreasuryId, amount, notes },
+        ipAddress: ctx.clientIp,
+      });
+    });
+
+    return NextResponse.json({ ok: true, id: transferId });
+  }
+
   const voucherType = String(body.voucherType || "receipt"); // receipt | payment
   const targetKind = String(body.targetKind || "account"); // account | category
   const treasuryId = String(body.treasuryId || "tr-cash");

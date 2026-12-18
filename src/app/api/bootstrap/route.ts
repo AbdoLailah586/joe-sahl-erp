@@ -59,12 +59,15 @@ export async function GET(req: NextRequest) {
   }
 
   const allowedWhIds = new Set(whRows.filter((w) => isWarehouseAllowed(ctx, w.id)).map((w) => w.id));
-  const stockMap = new Map<string, { qty: number; reserved: number }>();
+  const stockMap = new Map<string, { qty: number; reserved: number; byWh: Record<string, { qty: number; reserved: number }> }>();
   for (const s of stockRows) {
     if (!allowedWhIds.has(s.warehouseId)) continue;
-    const prev = stockMap.get(s.itemId) ?? { qty: 0, reserved: 0 };
-    prev.qty += Number(s.quantity || 0);
-    prev.reserved += Number(s.reservedQuantity || 0);
+    const prev = stockMap.get(s.itemId) ?? { qty: 0, reserved: 0, byWh: {} };
+    const q = Number(s.quantity || 0);
+    const r = Number(s.reservedQuantity || 0);
+    prev.qty += q;
+    prev.reserved += r;
+    prev.byWh[s.warehouseId] = { qty: q, reserved: r };
     stockMap.set(s.itemId, prev);
   }
 
@@ -74,7 +77,7 @@ export async function GET(req: NextRequest) {
   const rawItems = itemRows
     .filter((i) => categoryScope === "all" || (i.categoryId && categoryScope.includes(i.categoryId)))
     .map((i) => {
-      const st = stockMap.get(i.id) ?? { qty: 0, reserved: 0 };
+      const st = stockMap.get(i.id) ?? { qty: 0, reserved: 0, byWh: {} };
       const base: Record<string, unknown> = {
         id: i.id,
         itemNumber: i.itemNumber,
@@ -91,6 +94,7 @@ export async function GET(req: NextRequest) {
         defaultDiscountPct: Number(i.defaultDiscountPct),
         quantity: st.qty,
         reservedQuantity: st.reserved,
+        stockByWarehouse: st.byWh,
         tierPrices: priceMap.get(i.id) ?? { "tier-retail": Number(i.defaultSellPrice) },
         joeStoreProductId: i.joeStoreProductId,
         isActive: i.isActive,

@@ -254,8 +254,11 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  // 3. Sales Analysis Report (Video 4)
-  if (report === "sales_analysis") {
+  // 3. Sales & Purchase Analysis Reports (Screenshot 5 + Video 4)
+  if (report === "sales_analysis" || report === "purchase_analysis") {
+    const isPurchase = report === "purchase_analysis";
+    const mainType = isPurchase ? "purchase" : "sale";
+    const retType = isPurchase ? "purchase_return" : "sale_return";
     const groups = new Map<
       string,
       {
@@ -274,7 +277,7 @@ export async function GET(req: NextRequest) {
 
     for (const l of scopedLines) {
       const inv = invMap.get(l.invoiceId)!;
-      if (inv.invoiceType !== "sale" && inv.invoiceType !== "sale_return") continue;
+      if (inv.invoiceType !== mainType && inv.invoiceType !== retType) continue;
       const it = itemMap.get(l.itemId);
 
       let key = "";
@@ -287,10 +290,10 @@ export async function GET(req: NextRequest) {
         label = it?.categoryId ? catMap.get(it.categoryId) || "عام" : "عام";
       } else if (groupBy === "account") {
         key = inv.accountId || "cash";
-        label = inv.accountId ? accMap.get(inv.accountId) || "عميل" : "نقدي مباشر";
+        label = inv.accountId ? accMap.get(inv.accountId) || (isPurchase ? "مورد" : "عميل") : "نقدي مباشر";
       } else if (groupBy === "sales_rep") {
         key = inv.salesRepId || "none";
-        label = inv.salesRepId ? userMap.get(inv.salesRepId) || inv.salesRepId : "مبيعات مباشرة";
+        label = inv.salesRepId ? userMap.get(inv.salesRepId) || inv.salesRepId : "مباشر";
       } else if (groupBy === "cashier") {
         key = inv.cashierUserId || "none";
         label = inv.cashierUserId ? userMap.get(inv.cashierUserId) || inv.cashierUserId : "—";
@@ -322,7 +325,7 @@ export async function GET(req: NextRequest) {
       const cost = Number(l.lineTotalCost);
       const prof = Number(l.lineProfit);
 
-      if (inv.invoiceType === "sale") {
+      if (inv.invoiceType === mainType) {
         g.qtySold += q;
         g.discountTotal = round2(g.discountTotal + disc);
         g.salesTotal = round2(g.salesTotal + fin);
@@ -332,7 +335,7 @@ export async function GET(req: NextRequest) {
         g.qtyReturned += q;
         g.returnsTotal = round2(g.returnsTotal + fin);
         g.costTotal = round2(g.costTotal - cost);
-        g.profitTotal = round2(g.profitTotal + prof); // already negative
+        g.profitTotal = round2(g.profitTotal + prof);
       }
       groups.set(key, g);
     }
@@ -349,10 +352,53 @@ export async function GET(req: NextRequest) {
       returnsTotal: g.returnsTotal,
       netSales: round2(g.salesTotal - g.returnsTotal),
       costTotal: showCosts ? g.costTotal : undefined,
-      profitTotal: showCosts ? g.profitTotal : undefined,
+      profitTotal: showCosts && !isPurchase ? g.profitTotal : undefined,
     }));
 
     return NextResponse.json({ rows });
+  }
+
+  // 3b. Tax Report (Screenshot 5: تقرير الضريبة)
+  if (report === "tax") {
+    let outputSalesTax = 0;
+    let outputReturnTax = 0;
+    let inputPurchaseTax = 0;
+    let inputReturnTax = 0;
+    const taxRows = [];
+    for (const inv of scopedInvoices) {
+      const tx = Number(inv.taxAmount || 0);
+      if (inv.invoiceType === "sale") outputSalesTax = round2(outputSalesTax + tx);
+      else if (inv.invoiceType === "sale_return") outputReturnTax = round2(outputReturnTax + tx);
+      else if (inv.invoiceType === "purchase") inputPurchaseTax = round2(inputPurchaseTax + tx);
+      else if (inv.invoiceType === "purchase_return") inputReturnTax = round2(inputReturnTax + tx);
+
+      if (tx > 0) {
+        taxRows.push({
+          id: inv.id,
+          invoiceNumber: inv.invoiceNumber,
+          invoiceType: inv.invoiceType,
+          invoiceDate: inv.invoiceDate,
+          accountName: inv.accountId ? accMap.get(inv.accountId) || "نقدي" : "نقدي",
+          subtotal: Number(inv.subtotal),
+          taxAmount: tx,
+          total: Number(inv.total),
+        });
+      }
+    }
+    const netOutputTax = round2(outputSalesTax - outputReturnTax);
+    const netInputTax = round2(inputPurchaseTax - inputReturnTax);
+    return NextResponse.json({
+      taxSummary: {
+        outputSalesTax,
+        outputReturnTax,
+        netOutputTax,
+        inputPurchaseTax,
+        inputReturnTax,
+        netInputTax,
+        netPayableTax: round2(netOutputTax - netInputTax),
+      },
+      taxRows,
+    });
   }
 
   // 4. Profit & Loss Report (Video 8) + Cash Flow & Monthly COGS Incline Chart (Voice 1)

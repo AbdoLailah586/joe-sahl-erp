@@ -1,34 +1,63 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
-import { Wallet, ArrowDownCircle, ArrowUpCircle, CalendarClock } from "lucide-react";
+import {
+  Wallet,
+  ArrowDownCircle,
+  ArrowUpCircle,
+  CalendarClock,
+  Plus,
+  Search,
+  Printer,
+  Share2,
+  Pin,
+  X,
+  ArrowLeftRight,
+  FileSpreadsheet,
+  FileText,
+} from "lucide-react";
 
 export default function TreasuryPage() {
-  const { bootstrap, canAction, canTab, fmtCurrency, fmtDateTime, beep, refreshSessionAndData } = useErp();
+  const { bootstrap, canAction, canTab, fmtCurrency, fmtDateTime, fmtNum, beep, refreshSessionAndData } = useErp();
   const accounts = bootstrap?.accounts || [];
   const treasuries = bootstrap?.treasuries || [];
   const items = bootstrap?.items || [];
 
-  const [tab, setTab] = useState<"summary" | "transactions" | "vouchers" | "recurring">("summary");
+  const [tab, setTab] = useState<"transactions" | "summary" | "recurring">("transactions");
   const [filterTreasury, setFilterTreasury] = useState("all");
+  const [treasuryPinned, setTreasuryPinned] = useState(true);
+  const [datePreset, setDatePreset] = useState<"today" | "yesterday" | "week" | "month" | "custom">("today");
   const [fromDate, setFromDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [toDate, setToDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [fromHour, setFromHour] = useState("00:00");
   const [toHour, setToHour] = useState("23:59");
   const [noteQuery, setNoteQuery] = useState("");
+  const [selectedTxId, setSelectedTxId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [data, setData] = useState<{
     summary: Array<Record<string, unknown>>;
     transactions: Array<Record<string, unknown>>;
     vouchers: Array<Record<string, unknown>>;
     expenseCategories: Array<Record<string, unknown>>;
+    categoryBreakdown: Array<{ id: string; name: string; kind: string; costGroup: string; totalAmount: number; count: number }>;
     recurringExpenses: Array<Record<string, unknown>>;
     monthKey: string;
-  }>({ summary: [], transactions: [], vouchers: [], expenseCategories: [], recurringExpenses: [], monthKey: "" });
+  }>({
+    summary: [],
+    transactions: [],
+    vouchers: [],
+    expenseCategories: [],
+    categoryBreakdown: [],
+    recurringExpenses: [],
+    monthKey: "",
+  });
 
-  // Voucher form
+  // Voucher Modal
+  const [voucherModalOpen, setVoucherModalOpen] = useState(false);
   const [voucherType, setVoucherType] = useState<"receipt" | "payment">("receipt");
   const [targetKind, setTargetKind] = useState<"account" | "category">("account");
   const [vAccountId, setVAccountId] = useState("");
@@ -40,6 +69,65 @@ export default function TreasuryPage() {
   const [vLinkedItemId, setVLinkedItemId] = useState("");
   const [vNotes, setVNotes] = useState("");
   const [msg, setMsg] = useState("");
+
+  // Transfer Between Treasuries Modal
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [trFromId, setTrFromId] = useState(treasuries[0]?.id || "tr-cash");
+  const [trToId, setTrToId] = useState(treasuries[1]?.id || treasuries[0]?.id || "");
+  const [trAmount, setTrAmount] = useState<number>(0);
+  const [trNotes, setTrNotes] = useState("تحويل نقدية بين الخزائن");
+  const [trMsg, setTrMsg] = useState("");
+
+  // Breakdown Analytics Modal ("تحليل المصروفات" / "تحليل المقبوضات")
+  const [analysisModalKind, setAnalysisModalKind] = useState<"payment" | "receipt" | null>(null);
+
+  // Sync URL params when navigated from Accounts screen (قبض / صرف على حساب)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    const vType = sp.get("voucherType");
+    const accId = sp.get("accountId");
+    if (vType === "receipt" || vType === "payment") {
+      setVoucherType(vType);
+      setTargetKind("account");
+      if (accId) setVAccountId(accId);
+      setVoucherModalOpen(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (treasuries[0] && !treasuries.some((t) => t.id === vTreasuryId)) {
+      setVTreasuryId(treasuries[0].id);
+    }
+    if (treasuries.length >= 2 && !trToId) {
+      setTrFromId(treasuries[0].id);
+      setTrToId(treasuries[1].id);
+    }
+  }, [treasuries, vTreasuryId, trToId]);
+
+  function applyDatePreset(preset: "today" | "yesterday" | "week" | "month" | "custom") {
+    setDatePreset(preset);
+    const now = new Date();
+    const fmt = (d: Date) => d.toISOString().slice(0, 10);
+    if (preset === "today") {
+      setFromDate(fmt(now));
+      setToDate(fmt(now));
+    } else if (preset === "yesterday") {
+      const y = new Date(now);
+      y.setDate(y.getDate() - 1);
+      setFromDate(fmt(y));
+      setToDate(fmt(y));
+    } else if (preset === "week") {
+      const w = new Date(now);
+      w.setDate(w.getDate() - 7);
+      setFromDate(fmt(w));
+      setToDate(fmt(now));
+    } else if (preset === "month") {
+      const m = new Date(now.getFullYear(), now.getMonth(), 1);
+      setFromDate(fmt(m));
+      setToDate(fmt(now));
+    }
+  }
 
   const loadData = useCallback(async () => {
     const qs = new URLSearchParams({
@@ -87,311 +175,710 @@ export default function TreasuryPage() {
     setVAmount(0);
     setNewCatName("");
     setVNotes("");
-    setMsg("تم حفظ السند وتحديث الخزينة بنجاح.");
+    setVoucherModalOpen(false);
     await refreshSessionAndData(true);
     await loadData();
   }
 
+  async function submitTransfer(e: React.FormEvent) {
+    e.preventDefault();
+    setTrMsg("");
+    const res = await fetch("/api/treasury", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "transfer",
+        fromTreasuryId: trFromId,
+        toTreasuryId: trToId,
+        amount: trAmount,
+        notes: trNotes,
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      setTrMsg(d.error || "تعذر التحويل");
+      beep("error");
+      return;
+    }
+    beep("save");
+    setTrAmount(0);
+    setTransferModalOpen(false);
+    await refreshSessionAndData(true);
+    await loadData();
+  }
+
+  async function exportExcel() {
+    if (data.transactions.length === 0) return;
+    const writeXlsxFile = (await import("write-excel-file/browser")).default;
+    const header = [
+      { value: "الحركة", fontWeight: "bold" as const },
+      { value: "التاريخ والوقت", fontWeight: "bold" as const },
+      { value: "الخزينة", fontWeight: "bold" as const },
+      { value: "وارد", fontWeight: "bold" as const },
+      { value: "منصرف", fontWeight: "bold" as const },
+      { value: "الرصيد بعد", fontWeight: "bold" as const },
+      { value: "رقم الحركة", fontWeight: "bold" as const },
+      { value: "الحساب / ملاحظات", fontWeight: "bold" as const },
+    ];
+    const rows = data.transactions.map((tx) => [
+      { value: String(tx.refType) },
+      { value: fmtDateTime(String(tx.txDate)) },
+      { value: String(tx.treasuryName) },
+      { value: String(tx.amountIn || 0) },
+      { value: String(tx.amountOut || 0) },
+      { value: String(tx.balanceAfter || 0) },
+      { value: String(tx.refNumber || "") },
+      { value: `${String(tx.accountName || "")} ${String(tx.notes || "")}`.trim() },
+    ]);
+    await writeXlsxFile([header, ...rows], { rightToLeft: true }, { worker: false }).toFile("sahl-treasury.xlsx");
+  }
+
+  const refTypeLabel: Record<string, string> = {
+    sale: "بيع",
+    sale_return: "مرتجع بيع",
+    purchase: "شراء",
+    purchase_return: "مرتجع شراء",
+    receipt_voucher: "قبض",
+    payment_voucher: "صرف",
+    transfer_in: "تحويل وارد",
+    transfer_out: "تحويل صادر",
+  };
+
+  // Summary metrics matching Screenshot 3 Green & Yellow KPI blocks
+  const activeSummaries = useMemo(() => {
+    if (filterTreasury === "all") return data.summary;
+    return data.summary.filter((s) => String(s.id) === filterTreasury);
+  }, [data.summary, filterTreasury]);
+
+  const currentTreasuryBalance = useMemo(
+    () => activeSummaries.reduce((sum, s) => sum + Number(s.balance || 0), 0),
+    [activeSummaries]
+  );
+  const previousTreasuryBalance = useMemo(
+    () => activeSummaries.reduce((sum, s) => sum + Number(s.previousBalance || 0), 0),
+    [activeSummaries]
+  );
+  const totalInPeriod = useMemo(
+    () => activeSummaries.reduce((sum, s) => sum + Number(s.totalIn || 0), 0),
+    [activeSummaries]
+  );
+  const totalOutPeriod = useMemo(
+    () => activeSummaries.reduce((sum, s) => sum + Number(s.totalOut || 0), 0),
+    [activeSummaries]
+  );
+  const netPeriodMovement = totalInPeriod - totalOutPeriod;
+
   return (
-    <AppShell pageKey="treasury" title="الخزينة، القبض والصرف، والمصاريف">
-      <div className="space-y-4 text-xs">
-        {/* Tabs */}
-        <div className="flex flex-wrap gap-2">
-          {canTab("treasury", "summary") && (
-            <button onClick={() => setTab("summary")} className={`px-4 py-2 rounded-xl font-bold ${tab === "summary" ? "bg-cyan-700 text-white" : "bg-white border"}`}>
-              ملخص الخزائن
-            </button>
-          )}
-          {canTab("treasury", "transactions") && (
-            <button onClick={() => setTab("transactions")} className={`px-4 py-2 rounded-xl font-bold ${tab === "transactions" ? "bg-cyan-700 text-white" : "bg-white border"}`}>
-              حركات الخزينة (بالساعة والدقيقة)
-            </button>
-          )}
-          {canTab("treasury", "vouchers") && (
-            <button onClick={() => setTab("vouchers")} className={`px-4 py-2 rounded-xl font-bold ${tab === "vouchers" ? "bg-cyan-700 text-white" : "bg-white border"}`}>
-              سندات القبض والصرف
-            </button>
-          )}
-          {canTab("treasury", "recurring") && (
-            <button onClick={() => setTab("recurring")} className={`px-4 py-2 rounded-xl font-bold ${tab === "recurring" ? "bg-cyan-700 text-white" : "bg-white border"}`}>
-              المصاريف الشهرية الثابتة والـ Sponsor
-            </button>
-          )}
-        </div>
+    <AppShell pageKey="treasury" title="حركة الخزينة">
+      <div className="space-y-2 text-xs">
+        <SahlPageHeader
+          title="حركة الخزينة"
+          refreshing={refreshing}
+          onRefresh={async () => {
+            setRefreshing(true);
+            await loadData();
+            setRefreshing(false);
+          }}
+        />
 
-        {/* Time & Date Filters (Video 5) */}
-        <div className="bg-white p-3 rounded-2xl border border-slate-200 flex flex-wrap gap-2 items-end">
-          <div>
-            <label className="block font-bold mb-1">الخزينة</label>
-            <select value={filterTreasury} onChange={(e) => setFilterTreasury(e.target.value)} className="rounded-xl border border-slate-300 px-2.5 py-1.5 font-bold">
-              <option value="all">كل الخزائن</option>
-              {treasuries.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="block font-bold mb-1">من تاريخ</label>
-            <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="rounded-xl border px-2.5 py-1.5" />
-          </div>
-          <div>
-            <label className="block font-bold mb-1">من ساعة</label>
-            <input type="time" value={fromHour} onChange={(e) => setFromHour(e.target.value)} className="rounded-xl border px-2.5 py-1.5" />
-          </div>
-          <div>
-            <label className="block font-bold mb-1">إلى تاريخ</label>
-            <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="rounded-xl border px-2.5 py-1.5" />
-          </div>
-          <div>
-            <label className="block font-bold mb-1">إلى ساعة</label>
-            <input type="time" value={toHour} onChange={(e) => setToHour(e.target.value)} className="rounded-xl border px-2.5 py-1.5" />
-          </div>
-          <div className="flex-1 min-w-[160px]">
-            <label className="block font-bold mb-1">بحث في الملاحظات / الرقم</label>
-            <input type="text" value={noteQuery} onChange={(e) => setNoteQuery(e.target.value)} placeholder="ملاحظة أو رقم فاتورة..." className="w-full rounded-xl border px-2.5 py-1.5" />
-          </div>
-          <button onClick={() => void loadData()} className="px-4 py-1.5 rounded-xl bg-blue-700 text-white font-bold">
-            عرض التقرير
-          </button>
-        </div>
-
-        {tab === "summary" && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {data.summary.map((s) => (
-              <div key={String(s.id)} className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-extrabold text-sm text-slate-900 flex items-center gap-1.5">
-                    <Wallet className="w-4 h-4 text-cyan-700" />
-                    <span>{String(s.name)}</span>
-                  </h3>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100">{String(s.treasuryType)}</span>
+        {/* MAIN SPLIT LAYOUT: RIGHT FILTER+GRID + LEFT KPI & ACTION DOCK (Screenshot 3) */}
+        <div className="no-print flex flex-col xl:flex-row gap-2.5 items-start">
+          {/* Right / Main Workspace */}
+          <div className="flex-1 w-full min-w-0 space-y-2">
+            {/* Filters Bar matching Screenshot 3 */}
+            <div className="sahl-panel p-2.5 bg-white space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1">
+                  <span className="font-extrabold text-slate-700">الخزينة</span>
+                  <select
+                    value={filterTreasury}
+                    onChange={(e) => setFilterTreasury(e.target.value)}
+                    className="sahl-input px-2.5 py-1.5 font-bold min-w-[140px]"
+                  >
+                    <option value="all">كل الخزائن</option>
+                    {treasuries.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                  {filterTreasury !== "all" && (
+                    <button type="button" onClick={() => setFilterTreasury("all")} className="sahl-tile p-1.5">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setTreasuryPinned((v) => !v)}
+                    className={`p-1.5 rounded-[2px] border ${treasuryPinned ? "bg-[#E8FAEE] border-[#19B250] text-[#169F47]" : "sahl-tile"}`}
+                    title="تثبيت الخزينة"
+                  >
+                    <Pin className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <div className="space-y-1 text-slate-600">
-                  <div className="flex justify-between"><span>الرصيد السابق:</span><strong>{fmtCurrency(Number(s.previousBalance))}</strong></div>
-                  <div className="flex justify-between text-emerald-700"><span>الوارد:</span><strong>+ {fmtCurrency(Number(s.totalIn))}</strong></div>
-                  <div className="flex justify-between text-rose-700"><span>المنصرف:</span><strong>- {fmtCurrency(Number(s.totalOut))}</strong></div>
-                  <div className="flex justify-between border-t pt-1.5 text-sm font-extrabold text-blue-900">
-                    <span>الرصيد الحالي:</span>
-                    <span>{fmtCurrency(Number(s.balance))}</span>
-                  </div>
+
+                <select
+                  value={datePreset}
+                  onChange={(e) => applyDatePreset(e.target.value as "today" | "yesterday" | "week" | "month" | "custom")}
+                  className="sahl-input px-2.5 py-1.5 font-bold"
+                >
+                  <option value="today">اليوم</option>
+                  <option value="yesterday">أمس</option>
+                  <option value="week">آخر 7 أيام</option>
+                  <option value="month">هذا الشهر</option>
+                  <option value="custom">فترة مخصصة</option>
+                </select>
+
+                <div className="flex items-center gap-1">
+                  <input
+                    type="date"
+                    value={fromDate}
+                    onChange={(e) => {
+                      setDatePreset("custom");
+                      setFromDate(e.target.value);
+                    }}
+                    className="sahl-input px-2 py-1 font-bold"
+                  />
+                  <input
+                    type="time"
+                    value={fromHour}
+                    onChange={(e) => setFromHour(e.target.value)}
+                    className="sahl-input px-1.5 py-1"
+                  />
+                  <span className="font-bold text-slate-600 px-0.5">إلى التاريخ</span>
+                  <input
+                    type="date"
+                    value={toDate}
+                    onChange={(e) => {
+                      setDatePreset("custom");
+                      setToDate(e.target.value);
+                    }}
+                    className="sahl-input px-2 py-1 font-bold"
+                  />
+                  <input
+                    type="time"
+                    value={toHour}
+                    onChange={(e) => setToHour(e.target.value)}
+                    className="sahl-input px-1.5 py-1"
+                  />
                 </div>
               </div>
-            ))}
-          </div>
-        )}
 
-        {tab === "transactions" && (
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
-            <table className="w-full text-right">
-              <thead className="bg-slate-50 border-b font-bold text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 flex-1">
+                  <div className="flex items-center gap-1.5 flex-1 min-w-[200px] max-w-md">
+                    <span className="font-extrabold text-slate-700 whitespace-nowrap">رقم الحركة / ملاحظات</span>
+                    <input
+                      type="text"
+                      value={noteQuery}
+                      onChange={(e) => setNoteQuery(e.target.value)}
+                      placeholder="رقم السند أو الفاتورة أو ملاحظة..."
+                      className="sahl-input flex-1 px-2.5 py-1.5"
+                    />
+                    {noteQuery && (
+                      <button type="button" onClick={() => setNoteQuery("")} className="sahl-tile p-1.5">
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button type="button" onClick={() => void exportExcel()} title="تصدير Excel" className="sahl-tile px-2.5 py-1.5 flex items-center gap-1 text-[#15803D]">
+                    <Share2 className="w-3.5 h-3.5 text-[#26A9E0]" />
+                    <span>Excel</span>
+                  </button>
+                  <button type="button" onClick={() => window.print()} className="sahl-tile px-3 py-1.5 flex items-center gap-1.5">
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>طباعة</span>
+                  </button>
+                  <button type="button" onClick={() => void loadData()} className="sahl-btn-yellow px-4 py-1.5 flex items-center gap-1.5">
+                    <Search className="w-3.5 h-3.5" />
+                    <span>عرض التقرير</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Sub-Tabs Directly Above Grid matching Screenshot 3 ("ملخص" / "حركات" Cyan / "مصاريف ثابتة") */}
+            <div className="flex items-end gap-1 border-b border-[#C5CBD4] px-1">
+              {canTab("treasury", "transactions") && (
+                <button
+                  type="button"
+                  onClick={() => setTab("transactions")}
+                  className={`px-5 py-1.5 rounded-t-[3px] border border-b-0 font-extrabold transition ${
+                    tab === "transactions"
+                      ? "bg-[#26A9E0] border-[#1B90C2] text-white"
+                      : "bg-[#EAECEF] border-[#D4D8DF] text-slate-700 hover:bg-white"
+                  }`}
+                >
+                  حركات
+                </button>
+              )}
+              {canTab("treasury", "summary") && (
+                <button
+                  type="button"
+                  onClick={() => setTab("summary")}
+                  className={`px-5 py-1.5 rounded-t-[3px] border border-b-0 font-extrabold transition ${
+                    tab === "summary"
+                      ? "bg-[#26A9E0] border-[#1B90C2] text-white"
+                      : "bg-[#EAECEF] border-[#D4D8DF] text-slate-700 hover:bg-white"
+                  }`}
+                >
+                  ملخص
+                </button>
+              )}
+              {canTab("treasury", "recurring") && (
+                <button
+                  type="button"
+                  onClick={() => setTab("recurring")}
+                  className={`px-4 py-1.5 rounded-t-[3px] border border-b-0 font-extrabold transition ${
+                    tab === "recurring"
+                      ? "bg-[#26A9E0] border-[#1B90C2] text-white"
+                      : "bg-[#EAECEF] border-[#D4D8DF] text-slate-700 hover:bg-white"
+                  }`}
+                >
+                  المصاريف الثابتة والـ Sponsor
+                </button>
+              )}
+            </div>
+
+            {/* TAB 1: TRANSACTIONS GRID (Screenshot 3!) */}
+            {tab === "transactions" && (
+              <div className="sahl-panel overflow-x-auto max-h-[58vh] overflow-y-auto pb-0.5">
+                <table className="sahl-grid">
+                  <thead className="sticky top-0 z-10">
+                    <tr>
+                      <th>الحركة</th>
+                      <th>التاريخ</th>
+                      <th>الوقت</th>
+                      <th>وارد</th>
+                      <th>منصرف</th>
+                      <th>الرصيد</th>
+                      <th>رقم الحركة</th>
+                      <th>الحساب / الخزينة</th>
+                      <th>ملاحظات</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {/* Previous Balance Green Row */}
+                    <tr className="sahl-row-selected font-extrabold h-7">
+                      <td>رصيد سابق</td>
+                      <td>{fromDate}</td>
+                      <td>{fromHour}</td>
+                      <td className="font-black">{fmtCurrency(previousTreasuryBalance)}</td>
+                      <td>0</td>
+                      <td className="font-black">{fmtCurrency(previousTreasuryBalance)}</td>
+                      <td>—</td>
+                      <td>كل الخزائن المحددة</td>
+                      <td>الرصيد المرحل قبل بداية الفترة</td>
+                    </tr>
+                    {data.transactions.map((tx) => {
+                      const id = String(tx.id);
+                      const dt = new Date(String(tx.txDate));
+                      const datePart = dt.toLocaleDateString("en-GB");
+                      const timePart = dt.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+                      return (
+                        <tr
+                          key={id}
+                          onClick={() => setSelectedTxId(id)}
+                          className={`cursor-pointer h-7 ${selectedTxId === id ? "sahl-row-selected font-bold" : ""}`}
+                        >
+                          <td className="font-bold">{refTypeLabel[String(tx.refType)] || String(tx.refType)}</td>
+                          <td className="whitespace-nowrap">{datePart}</td>
+                          <td className="whitespace-nowrap font-mono text-[11px]">{timePart}</td>
+                          <td className="font-extrabold text-[#15803D]">
+                            {Number(tx.amountIn) > 0 ? fmtCurrency(Number(tx.amountIn)) : "0"}
+                          </td>
+                          <td className="font-extrabold text-rose-700">
+                            {Number(tx.amountOut) > 0 ? fmtCurrency(Number(tx.amountOut)) : "0"}
+                          </td>
+                          <td className="font-black">{fmtCurrency(Number(tx.balanceAfter))}</td>
+                          <td className="font-mono">{String(tx.refNumber || "—")}</td>
+                          <td className="font-bold">
+                            {String(tx.accountName || tx.treasuryName || "—")}
+                          </td>
+                          <td className="text-slate-600">{String(tx.notes || "")}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot className="sticky bottom-0">
+                    <tr>
+                      <td className="font-black">{fmtNum(data.transactions.length)} حركة</td>
+                      <td colSpan={2}>الإجمالى خلال الفترة</td>
+                      <td className="font-black">{fmtCurrency(totalInPeriod)}</td>
+                      <td className="font-black">{fmtCurrency(totalOutPeriod)}</td>
+                      <td className="font-black">{fmtCurrency(currentTreasuryBalance)}</td>
+                      <td colSpan={3} />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+
+            {/* TAB 2: TREASURIES SUMMARY CARDS */}
+            {tab === "summary" && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                {data.summary.map((s) => (
+                  <div key={String(s.id)} className="sahl-panel p-3.5 space-y-2 bg-white">
+                    <div className="flex items-center justify-between border-b pb-1.5">
+                      <h3 className="font-extrabold text-sm text-slate-900 flex items-center gap-1.5">
+                        <Wallet className="w-4 h-4 text-[#19B250]" />
+                        <span>{String(s.name)}</span>
+                      </h3>
+                      <span className="text-[10px] px-2 py-0.5 bg-[#EAECEF] font-bold rounded-[2px]">{String(s.treasuryType)}</span>
+                    </div>
+                    <div className="space-y-1 text-slate-700">
+                      <div className="flex justify-between"><span>الرصيد السابق:</span><strong>{fmtCurrency(Number(s.previousBalance))}</strong></div>
+                      <div className="flex justify-between text-[#169F47]"><span>الوارد:</span><strong>+ {fmtCurrency(Number(s.totalIn))}</strong></div>
+                      <div className="flex justify-between text-rose-700"><span>المنصرف:</span><strong>- {fmtCurrency(Number(s.totalOut))}</strong></div>
+                      <div className="flex justify-between border-t pt-1.5 text-sm font-black bg-[#E8FAEE] px-2 py-1 rounded-[2px]">
+                        <span>الرصيد الحالى:</span>
+                        <span className="text-[#0E6D31]">{fmtCurrency(Number(s.balance))}</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* TAB 3: FIXED RECURRING MONTHLY EXPENSES */}
+            {tab === "recurring" && (
+              <div className="sahl-panel p-3.5 space-y-3 bg-white">
+                <h3 className="font-extrabold text-sm flex items-center gap-1.5">
+                  <CalendarClock className="w-4 h-4 text-[#19B250]" />
+                  <span>المصاريف الثابتة الشهرية التلقائية — شهر {data.monthKey}</span>
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {data.recurringExpenses.map((r) => (
+                    <div key={String(r.id)} className="border border-[#D4D8DF] rounded-[3px] p-3 flex items-center justify-between bg-[#F9FAFB]">
+                      <div>
+                        <div className="font-extrabold text-slate-900">{String(r.categoryName)}</div>
+                        <div className="text-[11px] text-slate-500">
+                          القيمة الافتراضية: {fmtCurrency(Number(r.expectedAmount))} — الحالة:{" "}
+                          <strong className={r.status === "paid" ? "text-[#169F47]" : "text-amber-700"}>
+                            {r.status === "paid" ? "تم الصرف" : "قيد الانتظار لهذا الشهر"}
+                          </strong>
+                        </div>
+                      </div>
+                      {r.status !== "paid" && canAction("treasury.voucher") && (
+                        <button
+                          onClick={async () => {
+                            const amt = Number(prompt(`أدخل قيمة ${String(r.categoryName)} لهذا الشهر:`, String(r.expectedAmount || 0)) || "0");
+                            if (amt <= 0) return;
+                            await fetch("/api/treasury", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                voucherType: "payment",
+                                targetKind: "category",
+                                categoryId: r.categoryId,
+                                treasuryId: vTreasuryId,
+                                amount: amt,
+                                recurringExpenseLogId: r.id,
+                                notes: `مصروف شهري ثابت (${data.monthKey})`,
+                              }),
+                            });
+                            await loadData();
+                          }}
+                          className="sahl-btn-green px-3 py-1.5 text-xs"
+                        >
+                          اعتماد وصرف الآن
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* LEFT KPI BLOCKS + ACTION TILES DOCK (Screenshot 3!) */}
+          <aside className="w-full xl:w-64 shrink-0 space-y-2">
+            {/* Dual KPI Cards (Emerald Green + Sahl Gold) */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <div className="bg-[#19B250] text-white border border-[#138C3E] rounded-[3px] p-2.5 text-center">
+                <div className="text-[10px] font-bold opacity-95">رصيد الخزينة الحالى</div>
+                <div className="text-base font-black mt-0.5">{fmtCurrency(currentTreasuryBalance)}</div>
+              </div>
+              <div className="bg-[#F3C832] text-slate-950 border border-[#DBB01E] rounded-[3px] p-2.5 text-center">
+                <div className="text-[10px] font-extrabold">صافى حركة الفترة</div>
+                <div className="text-base font-black mt-0.5">{fmtCurrency(netPeriodMovement)}</div>
+              </div>
+            </div>
+
+            {/* 2x2 Action Tiles Grid */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={!canAction("treasury.voucher")}
+                onClick={() => {
+                  setVoucherType("receipt");
+                  setVoucherModalOpen(true);
+                }}
+                className="sahl-tile py-3 px-2 flex flex-col items-center gap-1"
+              >
+                <Plus className="w-6 h-6 text-[#26A9E0] stroke-[2.5]" />
+                <span>قبض</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!canAction("treasury.voucher")}
+                onClick={() => {
+                  setVoucherType("payment");
+                  setVoucherModalOpen(true);
+                }}
+                className="sahl-tile py-3 px-2 flex flex-col items-center gap-1"
+              >
+                <Plus className="w-6 h-6 text-[#26A9E0] stroke-[2.5]" />
+                <span>صرف</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTab("recurring")}
+                className="sahl-tile py-2.5 px-2 flex flex-col items-center gap-1 text-[11px]"
+              >
+                <CalendarClock className="w-5 h-5 text-[#D97706]" />
+                <span>مصاريف ثابتة</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTab("summary")}
+                className="sahl-tile py-2.5 px-2 flex flex-col items-center gap-1 text-[11px]"
+              >
+                <Wallet className="w-5 h-5 text-[#19B250]" />
+                <span>ملخص الخزائن</span>
+              </button>
+            </div>
+
+            {/* Transfer Between Treasuries */}
+            <button
+              type="button"
+              disabled={!canAction("treasury.voucher") || treasuries.length < 2}
+              onClick={() => setTransferModalOpen(true)}
+              className="sahl-tile w-full py-2.5 px-3 flex items-center justify-center gap-2"
+            >
+              <ArrowLeftRight className="w-4 h-4 text-[#26A9E0]" />
+              <span>تحويل من خزينة لأخرى</span>
+            </button>
+
+            {/* Quick Daily Treasury Entry */}
+            <button
+              type="button"
+              disabled={!canAction("treasury.voucher")}
+              onClick={() => {
+                setTargetKind("category");
+                setVoucherType("payment");
+                setVoucherModalOpen(true);
+              }}
+              className="sahl-tile w-full py-2.5 px-3 flex items-center justify-center gap-2"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-slate-800" />
+              <span>إدخال حركة الخزينة اليومية</span>
+            </button>
+
+            {/* Expense & Receipt Analytics Buttons */}
+            <button
+              type="button"
+              onClick={() => setAnalysisModalKind("payment")}
+              className="sahl-tile w-full py-2 px-3 flex items-center justify-between"
+            >
+              <span>تحليل المصروفات</span>
+              <span className="w-5 h-5 rounded-[2px] bg-[#F3C832] flex items-center justify-center text-slate-900">
+                <FileText className="w-3.5 h-3.5" />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAnalysisModalKind("receipt")}
+              className="sahl-tile w-full py-2 px-3 flex items-center justify-between"
+            >
+              <span>تحليل المقبوضات</span>
+              <span className="w-5 h-5 rounded-[2px] bg-[#F3C832] flex items-center justify-center text-slate-900">
+                <FileText className="w-3.5 h-3.5" />
+              </span>
+            </button>
+          </aside>
+        </div>
+      </div>
+
+      {/* VOUCHER MODAL (Receipt / Payment) */}
+      {voucherModalOpen && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <form onSubmit={submitVoucher} className="bg-white rounded-[4px] border border-[#D4D8DF] shadow-2xl max-w-lg w-full p-4 space-y-3 text-xs">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-extrabold text-sm">مستند {voucherType === "receipt" ? "قبض (وارد)" : "صرف (منصرف)"}</h3>
+              <button type="button" onClick={() => setVoucherModalOpen(false)}><X className="w-4 h-4" /></button>
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setVoucherType("receipt")}
+                className={`flex-1 py-2 rounded-[3px] font-bold flex items-center justify-center gap-1 ${
+                  voucherType === "receipt" ? "bg-[#19B250] text-white" : "sahl-tile"
+                }`}
+              >
+                <ArrowDownCircle className="w-4 h-4" /> مستند قبض (وارد)
+              </button>
+              <button
+                type="button"
+                onClick={() => setVoucherType("payment")}
+                className={`flex-1 py-2 rounded-[3px] font-bold flex items-center justify-center gap-1 ${
+                  voucherType === "payment" ? "bg-rose-600 text-white" : "sahl-tile"
+                }`}
+              >
+                <ArrowUpCircle className="w-4 h-4" /> مستند صرف (منصرف)
+              </button>
+            </div>
+
+            <div className="flex gap-2">
+              <label className="flex-1 flex items-center gap-1.5 bg-[#F5F6F8] border border-[#D4D8DF] px-3 py-2 rounded-[2px] cursor-pointer font-bold">
+                <input type="radio" checked={targetKind === "account"} onChange={() => setTargetKind("account")} />
+                <span>على حساب (عميل / مورد)</span>
+              </label>
+              <label className="flex-1 flex items-center gap-1.5 bg-[#F5F6F8] border border-[#D4D8DF] px-3 py-2 rounded-[2px] cursor-pointer font-bold">
+                <input type="radio" checked={targetKind === "category"} onChange={() => setTargetKind("category")} />
+                <span>على بند (إيراد / مصروف)</span>
+              </label>
+            </div>
+
+            {targetKind === "account" ? (
+              <div>
+                <label className="block font-bold mb-1">اختر الحساب</label>
+                <select value={vAccountId} onChange={(e) => setVAccountId(e.target.value)} required className="sahl-input w-full px-3 py-2">
+                  <option value="">-- اختر عميل أو مورد --</option>
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>{a.name} (رصيد: {fmtCurrency(a.currentBalance)})</option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div>
+                  <label className="block font-bold mb-1">اختر البند المسجل</label>
+                  <select value={vCategoryId} onChange={(e) => setVCategoryId(e.target.value)} className="sahl-input w-full px-3 py-2">
+                    <option value="">-- اختر بند --</option>
+                    {data.expenseCategories
+                      .filter((c) => (voucherType === "receipt" ? c.kind === "revenue" : c.kind === "expense"))
+                      .map((c) => <option key={String(c.id)} value={String(c.id)}>{String(c.name)}</option>)}
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input type="text" value={newCatName} onChange={(e) => setNewCatName(e.target.value)} placeholder="أو اكتب اسم بند جديد..." className="sahl-input px-3 py-2" />
+                  <select value={costGroup} onChange={(e) => setCostGroup(e.target.value)} className="sahl-input px-2 py-2">
+                    <option value="operating">تشغيلي (إيجار/كهرباء)</option>
+                    <option value="shipping">شحن ونقل بضاعة</option>
+                    <option value="sponsor">دعاية و Sponsor</option>
+                    <option value="admin">إداري</option>
+                    <option value="other_income">إيراد خدمة/صيانة</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">تحميل المصروف على صنف محدد (اختياري للسبونسر/الشحن)</label>
+                  <select value={vLinkedItemId} onChange={(e) => setVLinkedItemId(e.target.value)} className="sahl-input w-full px-3 py-2">
+                    <option value="">-- مصروف عام على المحل --</option>
+                    {items.slice(0, 200).map((it) => <option key={it.id} value={it.id}>{it.nameAr}</option>)}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block font-bold mb-1">المبلغ</label>
+                <input type="number" min="0.01" step="any" required value={vAmount} onChange={(e) => setVAmount(Number(e.target.value))} className="sahl-input w-full px-3 py-2 font-black" />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">الخزينة</label>
+                <select value={vTreasuryId} onChange={(e) => setVTreasuryId(e.target.value)} className="sahl-input w-full px-3 py-2">
+                  {treasuries.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </div>
+            </div>
+            <input type="text" value={vNotes} onChange={(e) => setVNotes(e.target.value)} placeholder="ملاحظات..." className="sahl-input w-full px-3 py-2" />
+            {msg && <p className="text-red-600 font-bold">{msg}</p>}
+            <button type="submit" className="w-full py-2 sahl-btn-green">حفظ المستند وتحديث الخزينة</button>
+          </form>
+        </div>
+      )}
+
+      {/* TREASURY-TO-TREASURY TRANSFER MODAL */}
+      {transferModalOpen && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <form onSubmit={submitTransfer} className="bg-white rounded-[4px] border border-[#D4D8DF] shadow-xl max-w-md w-full p-4 space-y-3 text-xs">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-extrabold text-sm">تحويل نقدية من خزينة لأخرى</h3>
+              <button type="button" onClick={() => setTransferModalOpen(false)}><X className="w-4 h-4" /></button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block font-bold mb-1">من خزينة (المصدر)</label>
+                <select value={trFromId} onChange={(e) => setTrFromId(e.target.value)} className="sahl-input w-full px-2.5 py-2 font-bold">
+                  {treasuries.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold mb-1">إلى خزينة (المستلم)</label>
+                <select value={trToId} onChange={(e) => setTrToId(e.target.value)} className="sahl-input w-full px-2.5 py-2 font-bold">
+                  {treasuries.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block font-bold mb-1">مبلغ التحويل</label>
+              <input type="number" min="0.01" step="any" required value={trAmount} onChange={(e) => setTrAmount(Number(e.target.value))} className="sahl-input w-full px-3 py-2 font-black" />
+            </div>
+            <input type="text" value={trNotes} onChange={(e) => setTrNotes(e.target.value)} placeholder="ملاحظة التحويل..." className="sahl-input w-full px-3 py-2" />
+            {trMsg && <p className="text-red-600 font-bold">{trMsg}</p>}
+            <button type="submit" className="w-full py-2 sahl-btn-yellow">تنفيذ التحويل فوراً</button>
+          </form>
+        </div>
+      )}
+
+      {/* EXPENSE / RECEIPT ANALYTICS MODAL */}
+      {analysisModalKind && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[4px] border border-[#D4D8DF] shadow-xl max-w-xl w-full p-4 space-y-3 text-xs">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-extrabold text-sm">
+                {analysisModalKind === "payment" ? "تحليل المصروفات حسب البند" : "تحليل المقبوضات حسب البند"}
+              </h3>
+              <button type="button" onClick={() => setAnalysisModalKind(null)}><X className="w-4 h-4" /></button>
+            </div>
+            <table className="sahl-grid">
+              <thead>
                 <tr>
-                  <th className="p-2.5">التاريخ والتوقيت</th>
-                  <th className="p-2.5">الخزينة</th>
-                  <th className="p-2.5">نوع الحركة</th>
-                  <th className="p-2.5">الرقم</th>
-                  <th className="p-2.5">الحساب</th>
-                  <th className="p-2.5">الوارد</th>
-                  <th className="p-2.5">المنصرف</th>
-                  <th className="p-2.5">الرصيد بعد</th>
-                  <th className="p-2.5">ملاحظات</th>
+                  <th>البند</th>
+                  <th>التصنيف</th>
+                  <th>عدد السندات</th>
+                  <th>الإجمالي</th>
                 </tr>
               </thead>
-              <tbody className="divide-y">
-                {data.transactions.map((tx) => (
-                  <tr key={String(tx.id)} className="hover:bg-slate-50">
-                    <td className="p-2 whitespace-nowrap">{fmtDateTime(String(tx.txDate))}</td>
-                    <td className="p-2 font-bold">{String(tx.treasuryName)}</td>
-                    <td className="p-2">{String(tx.refType)}</td>
-                    <td className="p-2 font-mono">{String(tx.refNumber || "—")}</td>
-                    <td className="p-2">{String(tx.accountName || "—")}</td>
-                    <td className="p-2 text-emerald-700 font-bold">{Number(tx.amountIn) > 0 ? fmtCurrency(Number(tx.amountIn)) : "—"}</td>
-                    <td className="p-2 text-rose-700 font-bold">{Number(tx.amountOut) > 0 ? fmtCurrency(Number(tx.amountOut)) : "—"}</td>
-                    <td className="p-2 font-extrabold">{fmtCurrency(Number(tx.balanceAfter))}</td>
-                    <td className="p-2 text-slate-500">{String(tx.notes || "")}</td>
+              <tbody>
+                {data.categoryBreakdown
+                  .filter((b) => b.kind === analysisModalKind)
+                  .map((b) => (
+                    <tr key={`${b.kind}-${b.id}`}>
+                      <td className="font-bold">{b.name}</td>
+                      <td>{b.costGroup}</td>
+                      <td className="text-center">{b.count}</td>
+                      <td className="font-black text-[#169F47]">{fmtCurrency(b.totalAmount)}</td>
+                    </tr>
+                  ))}
+                {data.categoryBreakdown.filter((b) => b.kind === analysisModalKind).length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="p-6 text-center text-slate-400">
+                      لا توجد سندات بنود مسجلة في الفترة المختارة.
+                    </td>
                   </tr>
-                ))}
+                )}
               </tbody>
             </table>
           </div>
-        )}
-
-        {tab === "vouchers" && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            {canAction("treasury.voucher") && (
-              <form onSubmit={submitVoucher} className="lg:col-span-5 bg-white p-4 rounded-2xl border border-slate-200 space-y-3 h-fit">
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setVoucherType("receipt")}
-                    className={`flex-1 py-2 rounded-xl font-bold flex items-center justify-center gap-1 ${
-                      voucherType === "receipt" ? "bg-emerald-600 text-white" : "bg-slate-100"
-                    }`}
-                  >
-                    <ArrowDownCircle className="w-4 h-4" /> مستند قبض (وارد)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVoucherType("payment")}
-                    className={`flex-1 py-2 rounded-xl font-bold flex items-center justify-center gap-1 ${
-                      voucherType === "payment" ? "bg-rose-600 text-white" : "bg-slate-100"
-                    }`}
-                  >
-                    <ArrowUpCircle className="w-4 h-4" /> مستند صرف (منصرف)
-                  </button>
-                </div>
-
-                {/* Video 22 rule: either Account OR Category, never both */}
-                <div className="flex gap-2">
-                  <label className="flex-1 flex items-center gap-1.5 bg-slate-50 px-3 py-2 rounded-xl cursor-pointer font-bold">
-                    <input type="radio" checked={targetKind === "account"} onChange={() => setTargetKind("account")} />
-                    <span>على حساب (عميل / مورد)</span>
-                  </label>
-                  <label className="flex-1 flex items-center gap-1.5 bg-slate-50 px-3 py-2 rounded-xl cursor-pointer font-bold">
-                    <input type="radio" checked={targetKind === "category"} onChange={() => setTargetKind("category")} />
-                    <span>على بند (إيراد / مصروف)</span>
-                  </label>
-                </div>
-
-                {targetKind === "account" ? (
-                  <div>
-                    <label className="block font-bold mb-1">اختر الحساب</label>
-                    <select value={vAccountId} onChange={(e) => setVAccountId(e.target.value)} required className="w-full rounded-xl border border-slate-300 px-3 py-2">
-                      <option value="">-- اختر عميل أو مورد --</option>
-                      {accounts.map((a) => (
-                        <option key={a.id} value={a.id}>{a.name} (رصيد: {fmtCurrency(a.currentBalance)})</option>
-                      ))}
-                    </select>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <div>
-                      <label className="block font-bold mb-1">اختر البند المسجل</label>
-                      <select value={vCategoryId} onChange={(e) => setVCategoryId(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2">
-                        <option value="">-- اختر بند --</option>
-                        {data.expenseCategories
-                          .filter((c) => (voucherType === "receipt" ? c.kind === "revenue" : c.kind === "expense"))
-                          .map((c) => <option key={String(c.id)} value={String(c.id)}>{String(c.name)}</option>)}
-                      </select>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input type="text" value={newCatName} onChange={(e) => setNewCatName(e.target.value)} placeholder="أو اكتب اسم بند جديد..." className="rounded-xl border border-slate-300 px-3 py-2" />
-                      <select value={costGroup} onChange={(e) => setCostGroup(e.target.value)} className="rounded-xl border border-slate-300 px-2 py-2">
-                        <option value="operating">تشغيلي (إيجار/كهرباء)</option>
-                        <option value="shipping">شحن ونقل بضاعة</option>
-                        <option value="sponsor">دعاية و Sponsor</option>
-                        <option value="admin">إداري</option>
-                        <option value="other_income">إيراد خدمة/صيانة</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-bold mb-1">تحميل المصروف على صنف محدد (اختياري للسبونسر/الشحن)</label>
-                      <select value={vLinkedItemId} onChange={(e) => setVLinkedItemId(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2">
-                        <option value="">-- مصروف عام على المحل --</option>
-                        {items.slice(0, 200).map((it) => <option key={it.id} value={it.id}>{it.nameAr}</option>)}
-                      </select>
-                    </div>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block font-bold mb-1">المبلغ</label>
-                    <input type="number" min="0.01" step="any" required value={vAmount} onChange={(e) => setVAmount(Number(e.target.value))} className="w-full rounded-xl border border-slate-300 px-3 py-2 font-extrabold" />
-                  </div>
-                  <div>
-                    <label className="block font-bold mb-1">الخزينة</label>
-                    <select value={vTreasuryId} onChange={(e) => setVTreasuryId(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2">
-                      {treasuries.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                    </select>
-                  </div>
-                </div>
-                <input type="text" value={vNotes} onChange={(e) => setVNotes(e.target.value)} placeholder="ملاحظات..." className="w-full rounded-xl border border-slate-300 px-3 py-2" />
-                {msg && <p className="text-emerald-700 font-bold">{msg}</p>}
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-blue-700 text-white font-bold">
-                  حفظ المستند
-                </button>
-              </form>
-            )}
-
-            <div className="lg:col-span-7 bg-white p-4 rounded-2xl border border-slate-200 space-y-2">
-              <h3 className="font-extrabold text-sm">آخر سندات القبض والصرف</h3>
-              <table className="w-full text-right">
-                <thead className="bg-slate-50 border-b font-bold">
-                  <tr>
-                    <th className="p-2">#</th>
-                    <th className="p-2">التاريخ</th>
-                    <th className="p-2">النوع</th>
-                    <th className="p-2">الحساب / البند</th>
-                    <th className="p-2">المبلغ</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {data.vouchers.map((v) => (
-                    <tr key={String(v.id)}>
-                      <td className="p-2 font-mono">#{String(v.voucherNumber)}</td>
-                      <td className="p-2">{fmtDateTime(String(v.voucherDate))}</td>
-                      <td className={`p-2 font-bold ${v.voucherType === "receipt" ? "text-emerald-700" : "text-rose-700"}`}>
-                        {v.voucherType === "receipt" ? "قبض" : "صرف"}
-                      </td>
-                      <td className="p-2 font-bold">{String(v.accountName || v.categoryName)}</td>
-                      <td className="p-2 font-extrabold">{fmtCurrency(Number(v.amount))}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {tab === "recurring" && (
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-extrabold text-sm flex items-center gap-1.5">
-                <CalendarClock className="w-4 h-4 text-blue-700" />
-                <span>المصاريف الثابتة الشهرية التلقائية — شهر {data.monthKey}</span>
-              </h3>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {data.recurringExpenses.map((r) => (
-                <div key={String(r.id)} className="border rounded-xl p-3 flex items-center justify-between bg-slate-50">
-                  <div>
-                    <div className="font-extrabold text-slate-900">{String(r.categoryName)}</div>
-                    <div className="text-[11px] text-slate-500">
-                      القيمة الافتراضية: {fmtCurrency(Number(r.expectedAmount))} — الحالة:{" "}
-                      <strong className={r.status === "paid" ? "text-emerald-700" : "text-amber-700"}>
-                        {r.status === "paid" ? "تم الصرف" : "قيد الانتظار لهذا الشهر"}
-                      </strong>
-                    </div>
-                  </div>
-                  {r.status !== "paid" && canAction("treasury.voucher") && (
-                    <button
-                      onClick={async () => {
-                        const amt = Number(prompt(`أدخل قيمة ${String(r.categoryName)} لهذا الشهر:`, String(r.expectedAmount || 0)) || "0");
-                        if (amt <= 0) return;
-                        await fetch("/api/treasury", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
-                            voucherType: "payment",
-                            targetKind: "category",
-                            categoryId: r.categoryId,
-                            treasuryId: vTreasuryId,
-                            amount: amt,
-                            recurringExpenseLogId: r.id,
-                            notes: `مصروف شهري ثابت (${data.monthKey})`,
-                          }),
-                        });
-                        await loadData();
-                      }}
-                      className="px-3 py-1.5 rounded-xl bg-blue-700 text-white font-bold"
-                    >
-                      اعتماد وصرف الآن
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
     </AppShell>
   );
 }

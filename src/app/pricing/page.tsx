@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
 import { Save, Calculator, CheckCircle2 } from "lucide-react";
 
@@ -96,7 +97,8 @@ export default function BatchPricingPage() {
 
   return (
     <AppShell pageKey="pricing" title="شاشة تعديل أسعار البيع الجماعية">
-      <div className="space-y-4">
+      <div className="space-y-3">
+        <SahlPageHeader title="تعديل أسعار البيع الجماعية" />
         {/* Formula Calculator Card (Video 9) */}
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3 text-xs">
           <h2 className="font-extrabold text-sm text-slate-900 flex items-center gap-1.5">

@@ -46,49 +46,49 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-7 space-y-6 border border-slate-200">
-        <div className="text-center space-y-2">
-          <div className="w-14 h-14 rounded-2xl bg-blue-700 text-white font-black text-2xl flex items-center justify-center mx-auto shadow-lg shadow-blue-700/30">
+    <div className="min-h-screen bg-[#ECEEF2] flex items-center justify-center p-4">
+      <div className="bg-white rounded-[4px] shadow-xl max-w-md w-full p-6 space-y-5 border border-[#D4D8DF] border-t-4 border-t-[#19B250]">
+        <div className="text-center space-y-1.5">
+          <div className="w-14 h-14 rounded-[4px] bg-[#19B250] text-white font-black text-2xl flex items-center justify-center mx-auto shadow-xs">
             سهل
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900">سهل السحابي | Joe Store ERP</h1>
-          <p className="text-xs text-slate-500">نظام إدارة المخازن والمبيعات والمحاسبة والتزامن اللحظي</p>
+          <h1 className="text-xl font-black text-slate-900">سهل السحابي لإدارة الأعمال | Joe Store</h1>
+          <p className="text-xs text-slate-500 font-bold">نظام إدارة المخازن والمبيعات والمحاسبة والتزامن اللحظي</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">اسم المستخدم</label>
+            <label className="block text-xs font-extrabold text-slate-700 mb-1">اسم المستخدم</label>
             <div className="relative">
-              <User className="w-4 h-4 text-slate-400 absolute right-3 top-3" />
+              <User className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
               <input
                 type="text"
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="admin / sheikh / moanes / ali"
-                className="w-full pr-10 pl-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-none"
+                className="sahl-input w-full pr-9 pl-3 py-2 text-sm font-bold"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">كلمة السر أو رمز PIN</label>
+            <label className="block text-xs font-extrabold text-slate-700 mb-1">كلمة السر أو رمز PIN</label>
             <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute right-3 top-3" />
+              <Lock className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
               <input
                 type="password"
                 required
                 value={secret}
                 onChange={(e) => setSecret(e.target.value)}
                 placeholder="••••••••"
-                className="w-full pr-10 pl-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-none"
+                className="sahl-input w-full pr-9 pl-3 py-2 text-sm font-bold"
               />
             </div>
           </div>
 
           {error && (
-            <div className="bg-red-50 border border-red-200 text-red-700 text-xs font-bold px-3 py-2.5 rounded-xl">
+            <div className="bg-red-50 border border-red-300 text-red-700 text-xs font-bold px-3 py-2 rounded-[2px]">
               {error}
             </div>
           )}
@@ -96,15 +96,15 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full py-3 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-sm shadow-lg shadow-blue-700/20 disabled:opacity-60 transition"
+            className="w-full py-2.5 sahl-btn-green text-sm disabled:opacity-60"
           >
             {submitting ? "جاري التحقق..." : "دخول للنظام"}
           </button>
         </form>
 
-        <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200 space-y-2">
+        <div className="bg-[#F5F6F8] rounded-[3px] p-3 border border-[#D4D8DF] space-y-2">
           <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+            <ShieldCheck className="w-4 h-4 text-[#19B250]" />
             <span>حسابات مبدئية جاهزة للتجربة والمعاينة:</span>
           </div>
           <div className="grid grid-cols-2 gap-1.5 text-[11px]">
@@ -121,7 +121,7 @@ export default function LoginPage() {
                   setUsername(acc.u);
                   setSecret(acc.p);
                 }}
-                className="text-right px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-blue-400 hover:text-blue-700 font-semibold transition"
+                className="sahl-tile text-right px-2.5 py-1.5 text-[11px] hover:border-[#19B250]"
               >
                 {acc.label}
               </button>

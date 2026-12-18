@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
 import type { CachedItem } from "@/lib/client-cache";
 import { ClipboardCheck, AlertTriangle, Plus, Trash2, Download, Search } from "lucide-react";
@@ -164,7 +165,8 @@ export default function StocktakePage() {
 
   return (
     <AppShell pageKey="stocktake" title="جرد المخزن والتسويات والإهلاكات">
-      <div className="space-y-4">
+      <div className="space-y-3">
+        <SahlPageHeader title="جرد المخزن والتسويات والإهلاكات" onRefresh={() => void loadHistory()} />
         {/* Tabs */}
         <div className="flex flex-wrap gap-2">
           {canTab("stocktake", "stocktake") && (

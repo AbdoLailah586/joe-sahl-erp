@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { eq, sql } from "drizzle-orm";
+import { eq, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, accountLedger, auditLogs } from "@/db/schema";
 import { bumpCatalogEpoch, getAuthContext, isFeatureEnabled } from "@/lib/auth";
@@ -13,24 +13,63 @@ export async function GET(req: NextRequest) {
 
   const typeFilter = req.nextUrl.searchParams.get("type") || "all"; // customer | supplier | sales_rep | other | all
   const classification = req.nextUrl.searchParams.get("classification");
+  const q = (req.nextUrl.searchParams.get("q") || "").trim().toLowerCase();
   const includeInactive = req.nextUrl.searchParams.get("includeInactive") === "1";
+  const onlyInactive = req.nextUrl.searchParams.get("onlyInactive") === "1";
   const hideZero = req.nextUrl.searchParams.get("hideZero") === "1";
+  const reviewOnly = req.nextUrl.searchParams.get("reviewOnly") === "1";
+  const asOfDateParam = req.nextUrl.searchParams.get("asOfDate");
 
-  const rows = await db.select().from(accounts).orderBy(accounts.accountNumber);
+  const [rows, ledgerRows] = await Promise.all([
+    db.select().from(accounts).orderBy(accounts.accountNumber),
+    asOfDateParam
+      ? db
+          .select()
+          .from(accountLedger)
+          .where(lte(accountLedger.entryDate, new Date(`${asOfDateParam}T23:59:59`)))
+      : Promise.resolve([]),
+  ]);
 
-  const filtered = rows.filter((a) => {
-    if (!includeInactive && !a.isActive) return false;
-    if (typeFilter !== "all" && a.accountType !== typeFilter) return false;
-    if (classification && classification !== "all" && a.classification !== classification) return false;
-    if (hideZero && Number(a.currentBalance) === 0) return false;
-    return true;
-  });
+  const asOfMap = new Map<string, number>();
+  if (asOfDateParam) {
+    for (const l of ledgerRows) {
+      asOfMap.set(l.accountId, (asOfMap.get(l.accountId) ?? 0) + Number(l.debitAmount) - Number(l.creditAmount));
+    }
+  }
+
+  const classifications = Array.from(
+    new Set(rows.map((a) => a.classification).filter((c) => Boolean(c && c.trim())))
+  );
+
+  const filtered = rows
+    .map((a) => ({
+      ...a,
+      effectiveBalance: asOfDateParam
+        ? Math.round((asOfMap.get(a.id) ?? 0) * 100) / 100
+        : Number(a.currentBalance),
+    }))
+    .filter((a) => {
+      if (onlyInactive) {
+        if (a.isActive) return false;
+      } else if (!includeInactive && !a.isActive) {
+        return false;
+      }
+      if (typeFilter !== "all" && a.accountType !== typeFilter) return false;
+      if (classification && classification !== "all" && a.classification !== classification) return false;
+      if (hideZero && a.effectiveBalance === 0) return false;
+      if (reviewOnly && !(a.notes || "").trim()) return false;
+      if (q) {
+        const hay = `${a.accountNumber} ${a.code || ""} ${a.name} ${a.phone || ""} ${a.classification || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
 
   // Positive = مدين / عليه، Negative = دائن / له
   let totalDebit = 0;
   let totalCredit = 0;
   for (const a of filtered) {
-    const b = Number(a.currentBalance);
+    const b = a.effectiveBalance;
     if (b > 0) totalDebit += b;
     else if (b < 0) totalCredit += Math.abs(b);
   }
@@ -39,8 +78,9 @@ export async function GET(req: NextRequest) {
     accounts: filtered.map((a) => ({
       ...a,
       openingBalance: Number(a.openingBalance),
-      currentBalance: Number(a.currentBalance),
+      currentBalance: a.effectiveBalance,
     })),
+    classifications,
     summary: {
       totalDebit: Math.round(totalDebit * 100) / 100,
       totalCredit: Math.round(totalCredit * 100) / 100,

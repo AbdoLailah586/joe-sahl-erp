@@ -73,3 +73,35 @@ export function formatDateOnly(value: string | Date | null | undefined, settings
   const s = d.toISOString().slice(0, 10);
   return toDigitLocale(s, settings?.number_format || "en");
 }
+
+const CATEGORY_AR_MAP: Record<string, string> = {
+  photography_mics: "مايكات تصوير",
+  car_accessories: "إكسسوارات سيارات",
+  smart_rings: "خواتم ذكية",
+  smart_watches: "ساعات ذكية",
+  power_banks: "باور بانك",
+  chargers: "شواحن",
+  cables: "كابلات",
+  headphones: "سماعات",
+  earphones: "سماعات أذن",
+  speakers: "سبيكر",
+  cases: "جرابات",
+  covers: "جرابات",
+  screen_protectors: "اسكرينات",
+  holders: "حوامل",
+  stands: "ستاندات",
+  memory_cards: "كروت ميموري",
+  flash_drives: "فلاشات",
+  adapters: "تحويلات ومشتركات",
+  gaming: "جيمنج",
+  accessories: "إكسسوارات",
+};
+
+/** Maps imported Joe Store English category slugs cleanly to Arabic display names. */
+export function formatCategoryLabel(raw: string | null | undefined): string {
+  const val = (raw || "").trim();
+  if (!val) return "عام";
+  const mapped = CATEGORY_AR_MAP[val.toLowerCase()];
+  if (mapped) return mapped;
+  return val.replace(/_/g, " ");
+}

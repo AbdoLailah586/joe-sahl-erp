@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
 import { isOfflineNetworkError } from "@/lib/offline-queue";
 import { ScanBarcode, Award, Clock, CheckCircle2 } from "lucide-react";
@@ -163,7 +164,14 @@ export default function SalesScanPage() {
 
   return (
     <AppShell pageKey="sales_scan" title="مبيعات البائعين بالـ Scan والكوميشن والشيفتات">
-      <div className="space-y-4 text-xs">
+      <div className="space-y-3 text-xs">
+        <SahlPageHeader
+          title="البائعين بالـ Scan والكوميشن والورديات"
+          onRefresh={() => {
+            void loadScans();
+            void loadShifts();
+          }}
+        />
         <div className="flex flex-wrap gap-2">
           {canTab("sales_scan", "scan") && (
             <button onClick={() => setTab("scan")} className={`px-4 py-2 rounded-xl font-bold ${tab === "scan" ? "bg-orange-600 text-white" : "bg-white border"}`}>

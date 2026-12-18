@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
 import { isOfflineNetworkError } from "@/lib/offline-queue";
 import { Plus, Download, FileJson, Printer, Trash2 } from "lucide-react";
@@ -121,7 +122,8 @@ export default function MissingItemsPage() {
 
   return (
     <AppShell pageKey="missing_items" title="سجل النواقص وطلبات العملاء غير المتوفرة">
-      <div className="space-y-4 text-xs">
+      <div className="space-y-3 text-xs">
+        <SahlPageHeader title="سجل النواقص وطلبات العملاء" onRefresh={() => void loadList()} />
         <div className="no-print grid grid-cols-1 lg:grid-cols-12 gap-4">
           {canAction("missing.create_export") && (
             <form onSubmit={addMissing} className="lg:col-span-4 bg-white p-4 rounded-2xl border border-slate-200 space-y-2.5 h-fit">

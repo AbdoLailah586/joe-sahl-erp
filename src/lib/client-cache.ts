@@ -31,6 +31,7 @@ export interface CachedItem {
   lastPurchaseNetPrice?: number;
   quantity: number;
   reservedQuantity: number;
+  stockByWarehouse?: Record<string, { qty: number; reserved: number }>;
   tierPrices: Record<string, number>;
   joeStoreProductId: string | null;
   isActive: boolean;

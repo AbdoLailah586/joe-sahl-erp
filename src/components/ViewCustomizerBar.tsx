@@ -162,9 +162,9 @@ export function ViewCustomizerBar({
   });
 
   return (
-    <div className="no-print relative flex flex-wrap items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-xs">
+    <div className="no-print relative flex flex-wrap items-center gap-1.5 bg-[#F5F6F8] border border-[#D4D8DF] rounded-[3px] px-2 py-1">
       {/* View Modes */}
-      <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+      <div className="flex items-center gap-0.5 bg-[#E4E7EC] p-0.5 rounded-[2px]">
         {(
           [
             { mode: "compact_table", label: "مضغوط", icon: <List className="w-3.5 h-3.5" /> },
@@ -177,8 +177,8 @@ export function ViewCustomizerBar({
           <button
             key={m.mode}
             onClick={() => onChange({ ...value, viewMode: m.mode })}
-            className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold transition ${
-              value.viewMode === m.mode ? "bg-white text-blue-700 shadow-xs" : "text-slate-600 hover:text-slate-900"
+            className={`flex items-center gap-1 px-2 py-1 rounded-[2px] text-[11px] font-bold transition ${
+              value.viewMode === m.mode ? "bg-[#19B250] text-white" : "text-slate-700 hover:bg-white/70"
             }`}
           >
             {m.icon}
@@ -191,12 +191,12 @@ export function ViewCustomizerBar({
       {availableCols.length > 0 && (
         <button
           onClick={() => setPanelOpen(panelOpen === "columns" ? null : "columns")}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
-            panelOpen === "columns" ? "bg-blue-50 border-blue-300 text-blue-800" : "border-slate-200 text-slate-700 hover:bg-slate-50"
+          className={`flex items-center gap-1 px-2 py-1 rounded-[2px] text-[11px] font-bold border ${
+            panelOpen === "columns" ? "bg-[#26A9E0] border-[#1F95C7] text-white" : "bg-white border-[#CBD2DC] text-slate-700 hover:bg-slate-50"
           }`}
         >
           <Columns className="w-3.5 h-3.5" />
-          <span>الأعمدة الظاهرة ({value.visibleColumns.length})</span>
+          <span>الأعمدة ({value.visibleColumns.length})</span>
         </button>
       )}
 
@@ -204,8 +204,8 @@ export function ViewCustomizerBar({
       {widgetOptions.length > 0 && (
         <button
           onClick={() => setPanelOpen(panelOpen === "widgets" ? null : "widgets")}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
-            panelOpen === "widgets" ? "bg-blue-50 border-blue-300 text-blue-800" : "border-slate-200 text-slate-700 hover:bg-slate-50"
+          className={`flex items-center gap-1 px-2 py-1 rounded-[2px] text-[11px] font-bold border ${
+            panelOpen === "widgets" ? "bg-[#26A9E0] border-[#1F95C7] text-white" : "bg-white border-[#CBD2DC] text-slate-700 hover:bg-slate-50"
           }`}
         >
           <Eye className="w-3.5 h-3.5" />
@@ -216,12 +216,12 @@ export function ViewCustomizerBar({
       {/* Saved Views Presets */}
       <button
         onClick={() => setPanelOpen(panelOpen === "views" ? null : "views")}
-        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
-          panelOpen === "views" ? "bg-blue-50 border-blue-300 text-blue-800" : "border-slate-200 text-slate-700 hover:bg-slate-50"
+        className={`flex items-center gap-1 px-2 py-1 rounded-[2px] text-[11px] font-bold border ${
+          panelOpen === "views" ? "bg-[#26A9E0] border-[#1F95C7] text-white" : "bg-white border-[#CBD2DC] text-slate-700 hover:bg-slate-50"
         }`}
       >
         <Save className="w-3.5 h-3.5" />
-        <span>قوالب العرض ({views.length})</span>
+        <span>قوالب ({views.length})</span>
       </button>
 
       {/* Dropdown Popovers */}

@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
 import { RefreshCw, Download, Database, UploadCloud, ArrowDownToLine, WifiOff, FolderOpen } from "lucide-react";
 
@@ -75,7 +76,8 @@ export default function SyncAndBackupPage() {
 
   return (
     <AppShell pageKey="sync" title="مراقب ومزامنة Joe Store والنسخ الاحتياطي">
-      <div className="space-y-4 text-xs">
+      <div className="space-y-3 text-xs">
+        <SahlPageHeader title="مراقب ومزامنة Joe Store والأوفلاين" onRefresh={() => void loadAll()} />
         {/* Connection & Stats Banner */}
         <div className="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">

@@ -1,25 +1,53 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
+import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
-import { Plus, Trash2, Edit3, FileText, X } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  Edit3,
+  FileText,
+  X,
+  Printer,
+  Share2,
+  DollarSign,
+  CalendarClock,
+  Receipt,
+  Package,
+} from "lucide-react";
 
 export default function AccountsPage() {
-  const { bootstrap, canAction, fmtCurrency, fmtDateTime, beep, refreshSessionAndData } = useErp();
+  const router = useRouter();
+  const { bootstrap, canAction, fmtCurrency, fmtDateTime, fmtNum, beep, refreshSessionAndData } = useErp();
   const priceTiers = bootstrap?.priceTiers || [];
 
+  const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
+  const [classificationFilter, setClassificationFilter] = useState("all");
   const [hideZero, setHideZero] = useState(false);
-  const [includeInactive, setIncludeInactive] = useState(false);
-  const [accountsList, setAccountsList] = useState<Array<Record<string, unknown>>>([]);
-  const [summary, setSummary] = useState({ totalDebit: 0, totalCredit: 0 });
+  const [onlyInactive, setOnlyInactive] = useState(false);
+  const [reviewOnly, setReviewOnly] = useState(false);
+  const [asOfDate, setAsOfDate] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
 
-  // Statement drawer/split
+  const [accountsList, setAccountsList] = useState<Array<Record<string, unknown>>>([]);
+  const [classifications, setClassifications] = useState<string[]>([]);
+  const [summary, setSummary] = useState({ totalDebit: 0, totalCredit: 0 });
   const [selectedAccId, setSelectedAccId] = useState<string | null>(null);
+
+  // Statement / Itemized / Credit Invoices / AsOfDate Modals
+  const [statementModalMode, setStatementModalMode] = useState<"statement" | "items" | null>(null);
   const [statementPeriod, setStatementPeriod] = useState<"month" | "all">("all");
   const [statementData, setStatementData] = useState<Record<string, unknown> | null>(null);
   const [selectedEntryRefId, setSelectedEntryRefId] = useState<string | null>(null);
+
+  const [creditModalOpen, setCreditModalOpen] = useState(false);
+  const [creditInvoices, setCreditInvoices] = useState<Array<Record<string, unknown>>>([]);
+  const [asOfModalOpen, setAsOfModalOpen] = useState(false);
+  const [asOfDraft, setAsOfDraft] = useState(() => new Date().toISOString().slice(0, 10));
 
   // Create/Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -43,20 +71,30 @@ export default function AccountsPage() {
   const loadAccounts = useCallback(async () => {
     const qs = new URLSearchParams({
       type: typeFilter,
+      classification: classificationFilter,
+      q: search,
       hideZero: hideZero ? "1" : "0",
-      includeInactive: includeInactive ? "1" : "0",
+      onlyInactive: onlyInactive ? "1" : "0",
+      reviewOnly: reviewOnly ? "1" : "0",
     });
+    if (asOfDate) qs.set("asOfDate", asOfDate);
     const res = await fetch(`/api/accounts?${qs.toString()}`, { cache: "no-store" });
     if (res.ok) {
       const d = await res.json();
       setAccountsList(d.accounts || []);
+      setClassifications(d.classifications || []);
       setSummary(d.summary || { totalDebit: 0, totalCredit: 0 });
     }
-  }, [typeFilter, hideZero, includeInactive]);
+  }, [typeFilter, classificationFilter, search, hideZero, onlyInactive, reviewOnly, asOfDate]);
 
   useEffect(() => {
     void loadAccounts();
   }, [loadAccounts]);
+
+  const activeAcc = useMemo(
+    () => accountsList.find((a) => String(a.id) === selectedAccId) || null,
+    [accountsList, selectedAccId]
+  );
 
   const loadStatement = useCallback(async (accId: string, per: string) => {
     const res = await fetch(`/api/accounts/${accId}?period=${per}`, { cache: "no-store" });
@@ -66,8 +104,20 @@ export default function AccountsPage() {
   }, []);
 
   useEffect(() => {
-    if (selectedAccId) void loadStatement(selectedAccId, statementPeriod);
-  }, [selectedAccId, statementPeriod, loadStatement]);
+    if (selectedAccId && statementModalMode) {
+      void loadStatement(selectedAccId, statementPeriod);
+    }
+  }, [selectedAccId, statementPeriod, statementModalMode, loadStatement]);
+
+  async function openCreditInstallmentsModal() {
+    if (!selectedAccId) return;
+    const res = await fetch(`/api/invoices?accountId=${selectedAccId}`, { cache: "no-store" });
+    if (res.ok) {
+      const d = await res.json();
+      setCreditInvoices((d.invoices || []).filter((i: Record<string, unknown>) => i.paymentMode !== "cash"));
+    }
+    setCreditModalOpen(true);
+  }
 
   function openNew() {
     setEditId(null);
@@ -134,9 +184,7 @@ export default function AccountsPage() {
     });
     const d = await res.json();
     if (res.status === 409 && d.requiresConfirm) {
-      if (confirm(d.error)) {
-        await saveAccount(true);
-      }
+      if (confirm(d.error)) await saveAccount(true);
       return;
     }
     if (!res.ok) {
@@ -150,207 +198,424 @@ export default function AccountsPage() {
   }
 
   async function deleteAccount(acc: Record<string, unknown>, confirmOpening = false) {
+    if (!confirmOpening && !confirm(`هل أنت متأكد من حذف الحساب «${String(acc.name)}»؟`)) return;
     const res = await fetch(`/api/accounts?id=${acc.id}${confirmOpening ? "&confirmOpening=1" : ""}`, {
       method: "DELETE",
     });
     const d = await res.json();
     if (res.status === 409 && d.requiresConfirm) {
-      if (confirm(d.error)) {
-        await deleteAccount(acc, true);
-      }
+      if (confirm(d.error)) await deleteAccount(acc, true);
       return;
     }
     if (!res.ok) {
       alert(d.error || "تعذر الحذف");
       return;
     }
+    setSelectedAccId(null);
     await refreshSessionAndData(true);
     await loadAccounts();
   }
 
+  async function exportExcel() {
+    if (accountsList.length === 0) return;
+    const writeXlsxFile = (await import("write-excel-file/browser")).default;
+    const header = [
+      { value: "رقم الحساب", fontWeight: "bold" as const },
+      { value: "اسم الحساب", fontWeight: "bold" as const },
+      { value: "عليه - مدين", fontWeight: "bold" as const },
+      { value: "له - دائن", fontWeight: "bold" as const },
+      { value: "طبيعة الحساب", fontWeight: "bold" as const },
+      { value: "التصنيف", fontWeight: "bold" as const },
+      { value: "كود الحساب", fontWeight: "bold" as const },
+    ];
+    const data = accountsList.map((a) => {
+      const bal = Number(a.currentBalance);
+      return [
+        { value: String(a.accountNumber) },
+        { value: String(a.name) },
+        { value: bal > 0 ? String(bal) : "0" },
+        { value: bal < 0 ? String(Math.abs(bal)) : "0" },
+        { value: a.accountType === "supplier" ? "مورد" : a.accountType === "customer" ? "عميل" : String(a.accountType) },
+        { value: String(a.classification || "") },
+        { value: String(a.code || "") },
+      ];
+    });
+    await writeXlsxFile([header, ...data], { rightToLeft: true }, { worker: false }).toFile("sahl-accounts.xlsx");
+  }
+
   const entries = (statementData?.entries as Array<Record<string, unknown>>) || [];
-  const invLinesMap = (statementData?.invoiceLinesMap as Record<string, Array<{ itemName: string; quantity: number; unitPrice: number; lineFinal: number }>>) || {};
+  const invLinesMap =
+    (statementData?.invoiceLinesMap as Record<string, Array<{ itemName: string; quantity: number; unitPrice: number; lineFinal: number }>>) || {};
 
   return (
-    <AppShell pageKey="accounts" title="إدارة الحسابات (العملاء والموردون)">
-      <div className="space-y-4">
-        {/* Top Filter & Summary Bar */}
-        <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
+    <AppShell pageKey="accounts" title="الحسابات">
+      <div className="space-y-2 text-xs">
+        <SahlPageHeader
+          title="الحسابات"
+          refreshing={refreshing}
+          onRefresh={async () => {
+            setRefreshing(true);
+            await loadAccounts();
+            setRefreshing(false);
+          }}
+        />
+
+        {/* FILTER STRIP (Screenshot 2) */}
+        <div className="no-print sahl-panel p-2.5 bg-white space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            {[
-              { k: "all", l: "جميع الحسابات" },
-              { k: "customer", l: "العملاء فقط" },
-              { k: "supplier", l: "الموردون فقط" },
-              { k: "sales_rep", l: "مناديب البيع" },
-              { k: "other", l: "حسابات أخرى" },
-            ].map((t) => (
-              <button
-                key={t.k}
-                onClick={() => setTypeFilter(t.k)}
-                className={`px-3 py-1.5 rounded-xl font-bold ${
-                  typeFilter === t.k ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-700"
-                }`}
+            <div className="flex items-center gap-1.5 flex-1 min-w-[200px] max-w-sm">
+              <span className="font-extrabold text-slate-700 whitespace-nowrap">بحث عن</span>
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="اسم الحساب / رقم الهاتف / الكود..."
+                className="sahl-input flex-1 px-2.5 py-1.5 font-bold"
+              />
+            </div>
+
+            <div className="flex items-center gap-1">
+              <span className="font-extrabold text-slate-700 whitespace-nowrap">طبيعة الحساب</span>
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+                className="sahl-input px-2.5 py-1.5 font-bold"
               >
-                {t.l}
-              </button>
-            ))}
-            <label className="flex items-center gap-1 mr-2 font-semibold">
-              <input type="checkbox" checked={hideZero} onChange={(e) => setHideZero(e.target.checked)} />
-              <span>إخفاء الصفري</span>
-            </label>
-            <label className="flex items-center gap-1 font-semibold">
-              <input type="checkbox" checked={includeInactive} onChange={(e) => setIncludeInactive(e.target.checked)} />
-              <span>إظهار المعطل</span>
-            </label>
+                <option value="all">جميع الحسابات</option>
+                <option value="customer">عميل</option>
+                <option value="supplier">مورد</option>
+                <option value="sales_rep">مندوب بيع</option>
+                <option value="other">حسابات أخرى</option>
+              </select>
+              {typeFilter !== "all" && (
+                <button type="button" onClick={() => setTypeFilter("all")} className="sahl-tile p-1.5">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1">
+              <span className="font-extrabold text-slate-700">التصنيف</span>
+              <select
+                value={classificationFilter}
+                onChange={(e) => setClassificationFilter(e.target.value)}
+                className="sahl-input px-2.5 py-1.5 font-bold min-w-[130px]"
+              >
+                <option value="all">الكل</option>
+                {classifications.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+              {classificationFilter !== "all" && (
+                <button type="button" onClick={() => setClassificationFilter("all")} className="sahl-tile p-1.5">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {asOfDate && (
+              <div className="bg-[#FFF8DF] border border-[#E5C547] px-2.5 py-1 rounded-[2px] flex items-center gap-1.5 font-extrabold text-amber-950">
+                <span>أرصدة حتى تاريخ: {asOfDate}</span>
+                <button type="button" onClick={() => setAsOfDate("")} className="text-red-700"><X className="w-3.5 h-3.5" /></button>
+              </div>
+            )}
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="text-left">
-              <span className="text-slate-500">عليه (مدين): </span>
-              <strong className="text-blue-800">{fmtCurrency(summary.totalDebit)}</strong>
-              <span className="mx-2 text-slate-300">|</span>
-              <span className="text-slate-500">له (دائن): </span>
-              <strong className="text-rose-700">{fmtCurrency(summary.totalCredit)}</strong>
-            </div>
-            {canAction("accounts.create_edit") && (
-              <button onClick={openNew} className="px-3.5 py-2 rounded-xl bg-blue-700 text-white font-bold flex items-center gap-1">
-                <Plus className="w-4 h-4" />
-                <span>حساب جديد</span>
-              </button>
-            )}
+          <div className="flex flex-wrap items-center gap-4 text-[11px] font-bold text-slate-700">
+            <label className="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={reviewOnly} onChange={(e) => setReviewOnly(e.target.checked)} />
+              <span>إظهار الحسابات تحت المراجعة فقط</span>
+            </label>
+            <label className="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={hideZero} onChange={(e) => setHideZero(e.target.checked)} />
+              <span>إخفاء الأرصدة الصفرية</span>
+            </label>
+            <label className="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={onlyInactive} onChange={(e) => setOnlyInactive(e.target.checked)} />
+              <span>إظهار الحسابات الغير نشطة فقط</span>
+            </label>
           </div>
         </div>
 
-        {/* Split Accounts List + Statement */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
-          <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
-            <table className="w-full text-right">
-              <thead className="bg-slate-50 border-b text-slate-600 font-bold">
+        {/* MAIN SPLIT LAYOUT: CENTER SAHL DATA GRID + LEFT ACTION TILES DOCK */}
+        <div className="no-print flex flex-col xl:flex-row gap-2.5 items-start">
+          <div className="flex-1 w-full min-w-0 sahl-panel overflow-x-auto max-h-[70vh] overflow-y-auto">
+            <table className="sahl-grid">
+              <thead className="sticky top-0 z-10">
                 <tr>
-                  <th className="p-2.5">#</th>
-                  <th className="p-2.5">الاسم</th>
-                  <th className="p-2.5">الطبيعة</th>
-                  <th className="p-2.5">التصنيف</th>
-                  <th className="p-2.5">الهاتف</th>
-                  <th className="p-2.5">الرصيد</th>
-                  <th className="p-2.5 text-center">إجراءات</th>
+                  <th rowSpan={2} className="w-16 text-center">رقم الحساب</th>
+                  <th rowSpan={2}>اسم الحساب</th>
+                  <th colSpan={2} className="text-center bg-[#DCE1E8]">الرصيد الحالى</th>
+                  <th rowSpan={2}>طبيعة الحساب</th>
+                  <th rowSpan={2}>التصنيف</th>
+                  <th rowSpan={2}>كود الحساب</th>
+                  <th rowSpan={2}>الموبايل</th>
+                </tr>
+                <tr>
+                  <th className="text-center">عليه - مدين</th>
+                  <th className="text-center">له - دائن</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {accountsList.map((acc) => {
+                  const id = String(acc.id);
                   const bal = Number(acc.currentBalance);
+                  const debit = bal > 0 ? bal : 0;
+                  const credit = bal < 0 ? Math.abs(bal) : 0;
+                  const isSel = selectedAccId === id;
                   return (
                     <tr
-                      key={String(acc.id)}
-                      onClick={() => setSelectedAccId(String(acc.id))}
-                      className={`cursor-pointer ${selectedAccId === acc.id ? "bg-blue-50/70" : "hover:bg-slate-50"}`}
+                      key={id}
+                      onClick={() => setSelectedAccId(id)}
+                      onDoubleClick={() => {
+                        setSelectedAccId(id);
+                        setStatementModalMode("statement");
+                      }}
+                      className={`cursor-pointer h-7 ${isSel ? "sahl-row-selected font-bold" : ""}`}
                     >
-                      <td className="p-2 font-mono text-slate-400">#{String(acc.accountNumber)}</td>
-                      <td className="p-2 font-bold text-slate-900">{String(acc.name)}</td>
-                      <td className="p-2">{acc.accountType === "supplier" ? "مورد" : acc.accountType === "customer" ? "عميل" : String(acc.accountType)}</td>
-                      <td className="p-2">{String(acc.classification || "—")}</td>
-                      <td className="p-2 font-mono">{String(acc.phone || "—")}</td>
-                      <td className={`p-2 font-extrabold ${bal > 0 ? "text-blue-800" : bal < 0 ? "text-rose-700" : "text-slate-500"}`}>
-                        {fmtCurrency(Math.abs(bal))} {bal > 0 ? "(عليه)" : bal < 0 ? "(له)" : ""}
+                      <td className="text-center font-mono font-bold">{String(acc.accountNumber)}</td>
+                      <td className="font-bold">
+                        <span>{String(acc.name)}</span>
+                        {!acc.isActive && (
+                          <span className="mr-1.5 text-[10px] px-1 py-0.5 bg-slate-200 text-slate-700 rounded-[2px]">معطل</span>
+                        )}
                       </td>
-                      <td className="p-2 text-center">
-                        <div className="flex justify-center gap-1" onClick={(e) => e.stopPropagation()}>
-                          <button onClick={() => setSelectedAccId(String(acc.id))} title="كشف حساب" className="p-1 text-indigo-700">
-                            <FileText className="w-3.5 h-3.5" />
-                          </button>
-                          {canAction("accounts.create_edit") && (
-                            <>
-                              <button onClick={() => openEdit(acc)} title="تعديل" className="p-1 text-blue-700">
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button onClick={() => void deleteAccount(acc)} title="حذف" className="p-1 text-red-600">
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          )}
-                        </div>
+                      <td className="text-center font-extrabold">{debit > 0 ? fmtCurrency(debit) : "0"}</td>
+                      <td className="text-center font-extrabold">{credit > 0 ? fmtCurrency(credit) : "0"}</td>
+                      <td>
+                        {acc.accountType === "supplier"
+                          ? "مورد"
+                          : acc.accountType === "customer"
+                            ? "عميل"
+                            : acc.accountType === "sales_rep"
+                              ? "مندوب"
+                              : "أخرى"}
                       </td>
+                      <td>{String(acc.classification || "")}</td>
+                      <td className="font-mono">{String(acc.code || "")}</td>
+                      <td className="font-mono">{String(acc.phone || "")}</td>
                     </tr>
                   );
                 })}
                 {accountsList.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="p-8 text-center text-slate-400">لا توجد حسابات مسجلة حالياً.</td>
+                    <td colSpan={8} className="p-8 text-center text-slate-400">لا توجد حسابات مطابقة.</td>
                   </tr>
                 )}
               </tbody>
+              <tfoot className="sticky bottom-0">
+                <tr>
+                  <td className="text-center">{fmtNum(accountsList.length)}</td>
+                  <td className="font-black">الإجمالى</td>
+                  <td className="text-center font-black">{fmtCurrency(summary.totalDebit)}</td>
+                  <td className="text-center font-black">{fmtCurrency(summary.totalCredit)}</td>
+                  <td colSpan={4} />
+                </tr>
+              </tfoot>
             </table>
           </div>
 
-          {/* Account Statement Panel (Videos 17-21) */}
-          <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 space-y-3">
-            {!selectedAccId || !statementData ? (
-              <div className="p-10 text-center text-slate-400 font-semibold">
-                اختر أي حساب من الجدول لعرض كشف حسابه التفصيلي وأصناف فواتيره.
-              </div>
-            ) : (
-              <>
-                <div className="flex items-center justify-between border-b pb-2">
-                  <div>
-                    <h3 className="font-extrabold text-sm text-slate-900">
-                      كشف حساب: {String((statementData.account as Record<string, unknown>).name)}
-                    </h3>
-                    {Boolean((statementData.account as Record<string, unknown>).notes) && (
-                      <p className="text-[11px] text-amber-800 bg-amber-50 px-2 py-0.5 rounded mt-1">
-                        ملاحظة: {String((statementData.account as Record<string, unknown>).notes)}
-                      </p>
-                    )}
-                  </div>
-                  <select
-                    value={statementPeriod}
-                    onChange={(e) => setStatementPeriod(e.target.value as "month" | "all")}
-                    className="rounded-xl border border-slate-300 px-2.5 py-1.5 font-bold"
-                  >
-                    <option value="all">كل الحركات</option>
-                    <option value="month">الشهر الحالي (مع رصيد سابق)</option>
-                  </select>
-                </div>
+          {/* LEFT ACTION TILES PANEL (Screenshot 2) */}
+          <aside className="w-full xl:w-56 shrink-0 space-y-1.5">
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                disabled={!canAction("accounts.create_edit")}
+                onClick={openNew}
+                className="sahl-tile py-2.5 px-1 flex flex-col items-center gap-1"
+              >
+                <Plus className="w-5 h-5 text-[#26A9E0] stroke-[2.5]" />
+                <span>جديد</span>
+              </button>
+              <button
+                type="button"
+                disabled={!canAction("accounts.create_edit") || !activeAcc}
+                onClick={() => activeAcc && openEdit(activeAcc)}
+                className="sahl-tile py-2.5 px-1 flex flex-col items-center gap-1"
+              >
+                <Edit3 className="w-5 h-5 text-[#D97706]" />
+                <span>تعديل</span>
+              </button>
+              <button
+                type="button"
+                disabled={!canAction("accounts.create_edit") || !activeAcc}
+                onClick={() => activeAcc && void deleteAccount(activeAcc)}
+                className="sahl-tile py-2.5 px-1 flex flex-col items-center gap-1"
+              >
+                <Trash2 className="w-5 h-5 text-red-600" />
+                <span>حذف</span>
+              </button>
+            </div>
 
-                {Number(statementData.priorBalance || 0) !== 0 && (
-                  <div className="bg-blue-50 text-blue-900 px-3 py-1.5 rounded-xl font-bold">
-                    رصيد سابق مرحّل: {fmtCurrency(Number(statementData.priorBalance))}
-                  </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={!canAction("treasury.voucher") || !activeAcc}
+                onClick={() =>
+                  activeAcc &&
+                  router.push(`/treasury?tab=vouchers&voucherType=payment&accountId=${String(activeAcc.id)}`)
+                }
+                className="sahl-tile py-2.5 px-2 flex flex-col items-center gap-1"
+              >
+                <span className="w-7 h-7 rounded-full bg-[#19B250] text-white flex items-center justify-center">
+                  <DollarSign className="w-4 h-4" />
+                </span>
+                <span>صرف</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!canAction("treasury.voucher") || !activeAcc}
+                onClick={() =>
+                  activeAcc &&
+                  router.push(`/treasury?tab=vouchers&voucherType=receipt&accountId=${String(activeAcc.id)}`)
+                }
+                className="sahl-tile py-2.5 px-2 flex flex-col items-center gap-1"
+              >
+                <span className="w-7 h-7 rounded-full bg-[#19B250] text-white flex items-center justify-center">
+                  <DollarSign className="w-4 h-4" />
+                </span>
+                <span>قبض</span>
+              </button>
+            </div>
+
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="sahl-tile flex-1 py-2 px-2 flex items-center justify-center gap-1.5"
+              >
+                <Printer className="w-4 h-4 text-slate-800" />
+                <span>طباعة قائمة الحسابات</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void exportExcel()}
+                title="تصدير Excel"
+                className="sahl-tile px-2.5 py-2 flex items-center gap-1 text-[#15803D]"
+              >
+                <Share2 className="w-3.5 h-3.5 text-[#26A9E0]" />
+                <span className="text-[10px]">Excel</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={!activeAcc}
+              onClick={() => setStatementModalMode("statement")}
+              className="sahl-tile w-full py-2 px-3 flex items-center justify-between"
+            >
+              <span>كشف حساب</span>
+              <span className="w-5 h-5 rounded-[2px] bg-[#F3C832] flex items-center justify-center text-slate-900">
+                <FileText className="w-3.5 h-3.5" />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!activeAcc}
+              onClick={() => setStatementModalMode("items")}
+              className="sahl-tile w-full py-2 px-3 flex items-center justify-between"
+            >
+              <span>كشف حساب بالأصناف</span>
+              <span className="w-5 h-5 rounded-[2px] bg-[#F3C832] flex items-center justify-center text-slate-900">
+                <Package className="w-3.5 h-3.5" />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!activeAcc}
+              onClick={() => void openCreditInstallmentsModal()}
+              className="sahl-tile w-full py-2 px-3 flex items-center justify-between"
+            >
+              <span>الشيكات والأقساط / الآجل</span>
+              <span className="w-5 h-5 rounded-[2px] bg-[#F3C832] flex items-center justify-center text-slate-900">
+                <Receipt className="w-3.5 h-3.5" />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAsOfModalOpen(true)}
+              className="sahl-tile w-full py-2 px-3 flex items-center justify-between"
+            >
+              <span>أرصدة الحسابات بتاريخ سابق</span>
+              <span className="w-5 h-5 rounded-[2px] bg-[#F3C832] flex items-center justify-center text-slate-900">
+                <CalendarClock className="w-3.5 h-3.5" />
+              </span>
+            </button>
+          </aside>
+        </div>
+      </div>
+
+      {/* STATEMENT & ITEMIZED STATEMENT MODAL */}
+      {statementModalMode && statementData && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[4px] border border-[#D4D8DF] shadow-2xl max-w-4xl w-full p-4 space-y-3 text-xs max-h-[88vh] flex flex-col">
+            <div className="flex items-center justify-between border-b pb-2">
+              <div>
+                <h3 className="font-extrabold text-sm text-slate-900">
+                  {statementModalMode === "items" ? "كشف حساب بالأصناف:" : "كشف حساب تفصيلي:"}{" "}
+                  <span className="text-[#169F47]">{String((statementData.account as Record<string, unknown>).name)}</span>
+                </h3>
+                {Boolean((statementData.account as Record<string, unknown>).notes) && (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 px-2 py-0.5 rounded mt-0.5">
+                    ملاحظة: {String((statementData.account as Record<string, unknown>).notes)}
+                  </p>
                 )}
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  value={statementPeriod}
+                  onChange={(e) => setStatementPeriod(e.target.value as "month" | "all")}
+                  className="sahl-input px-2.5 py-1 font-bold"
+                >
+                  <option value="all">كل الحركات</option>
+                  <option value="month">الشهر الحالي (مع رصيد سابق)</option>
+                </select>
+                <button type="button" onClick={() => setStatementModalMode(null)}><X className="w-4 h-4" /></button>
+              </div>
+            </div>
 
-                <div className="overflow-x-auto max-h-72">
-                  <table className="w-full text-right">
-                    <thead className="bg-slate-50 border-b font-bold">
+            {Number(statementData.priorBalance || 0) !== 0 && (
+              <div className="bg-[#E8FAEE] border border-[#8AD7A4] text-[#0E6D31] px-3 py-1.5 rounded-[2px] font-bold">
+                رصيد سابق مرحّل: {fmtCurrency(Number(statementData.priorBalance))}
+              </div>
+            )}
+
+            <div className="overflow-y-auto flex-1 space-y-3">
+              {statementModalMode === "statement" ? (
+                <>
+                  <table className="sahl-grid">
+                    <thead>
                       <tr>
-                        <th className="p-2">التاريخ</th>
-                        <th className="p-2">الحركة</th>
-                        <th className="p-2">عليه (مدين)</th>
-                        <th className="p-2">له (دائن)</th>
-                        <th className="p-2">الرصيد</th>
+                        <th>التاريخ</th>
+                        <th>الحركة</th>
+                        <th>عليه (مدين)</th>
+                        <th>له (دائن)</th>
+                        <th>الرصيد</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y">
+                    <tbody>
                       {entries.map((en) => (
                         <tr
                           key={String(en.id)}
                           onClick={() => setSelectedEntryRefId(String(en.refId))}
-                          className={`cursor-pointer ${selectedEntryRefId === en.refId ? "bg-indigo-50" : "hover:bg-slate-50"}`}
+                          className={`cursor-pointer ${selectedEntryRefId === en.refId ? "sahl-row-selected font-bold" : ""}`}
                         >
-                          <td className="p-2">{fmtDateTime(String(en.entryDate))}</td>
-                          <td className="p-2 font-bold">{String(en.notes || en.refType)}</td>
-                          <td className="p-2 text-blue-800">{Number(en.debitAmount) > 0 ? fmtCurrency(Number(en.debitAmount)) : "—"}</td>
-                          <td className="p-2 text-rose-700">{Number(en.creditAmount) > 0 ? fmtCurrency(Number(en.creditAmount)) : "—"}</td>
-                          <td className="p-2 font-extrabold">{fmtCurrency(Number(en.balanceAfter))}</td>
+                          <td>{fmtDateTime(String(en.entryDate))}</td>
+                          <td className="font-bold">{String(en.notes || en.refType)}</td>
+                          <td>{Number(en.debitAmount) > 0 ? fmtCurrency(Number(en.debitAmount)) : "—"}</td>
+                          <td>{Number(en.creditAmount) > 0 ? fmtCurrency(Number(en.creditAmount)) : "—"}</td>
+                          <td className="font-extrabold">{fmtCurrency(Number(en.balanceAfter))}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                </div>
-
-                {/* Bottom Invoice Items Breakdown (Video 17) */}
-                {selectedEntryRefId && invLinesMap[selectedEntryRefId] && (
-                  <div className="border-t pt-2 space-y-1">
-                    <p className="font-bold text-slate-700">أصناف الفاتورة المحددة:</p>
-                    <div className="bg-slate-50 rounded-xl p-2 space-y-1">
+                  {selectedEntryRefId && invLinesMap[selectedEntryRefId] && (
+                    <div className="sahl-panel p-2.5 bg-[#F5F6F8] space-y-1">
+                      <p className="font-extrabold text-slate-800">أصناف الحركة المحددة:</p>
                       {invLinesMap[selectedEntryRefId].map((l, idx) => (
                         <div key={idx} className="flex justify-between">
                           <span>{l.itemName} (×{l.quantity} @ {fmtCurrency(l.unitPrice)})</span>
@@ -358,30 +623,147 @@ export default function AccountsPage() {
                         </div>
                       ))}
                     </div>
-                  </div>
-                )}
-              </>
-            )}
+                  )}
+                </>
+              ) : (
+                <table className="sahl-grid">
+                  <thead>
+                    <tr>
+                      <th>التاريخ</th>
+                      <th>الحركة</th>
+                      <th>الصنف</th>
+                      <th>الكمية</th>
+                      <th>السعر</th>
+                      <th>الإجمالي</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {entries.flatMap((en) => {
+                      const lines = invLinesMap[String(en.refId)] || [];
+                      return lines.map((l, idx) => (
+                        <tr key={`${en.id}-${idx}`}>
+                          <td>{fmtDateTime(String(en.entryDate))}</td>
+                          <td className="font-bold">{String(en.notes || en.refType)}</td>
+                          <td className="font-bold">{l.itemName}</td>
+                          <td>{l.quantity}</td>
+                          <td>{fmtCurrency(l.unitPrice)}</td>
+                          <td className="font-extrabold text-[#169F47]">{fmtCurrency(l.lineFinal)}</td>
+                        </tr>
+                      ));
+                    })}
+                    {Object.keys(invLinesMap).length === 0 && (
+                      <tr><td colSpan={6} className="text-center p-6 text-slate-400">لا توجد فواتير أصناف مسجلة لهذا الحساب في الفترة.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Account Create/Edit Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full p-5 space-y-3 text-xs max-h-[90vh] overflow-y-auto">
+      {/* CREDIT / INSTALLMENTS INVOICES MODAL */}
+      {creditModalOpen && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[4px] border border-[#D4D8DF] shadow-xl max-w-2xl w-full p-4 space-y-3 text-xs">
             <div className="flex justify-between items-center border-b pb-2">
-              <h3 className="font-extrabold text-base">{editId ? "تعديل بيانات الحساب" : "تسجيل حساب جديد"}</h3>
-              <button onClick={() => setModalOpen(false)}><X className="w-5 h-5" /></button>
+              <h3 className="font-extrabold text-sm">الفواتير الآجلة والدفعات المستحقة — {String(activeAcc?.name || "")}</h3>
+              <button type="button" onClick={() => setCreditModalOpen(false)}><X className="w-4 h-4" /></button>
+            </div>
+            <table className="sahl-grid">
+              <thead>
+                <tr>
+                  <th>رقم الفاتورة</th>
+                  <th>التاريخ</th>
+                  <th>النوع</th>
+                  <th>الإجمالي</th>
+                  <th>المدفوع</th>
+                  <th>المتبقي</th>
+                </tr>
+              </thead>
+              <tbody>
+                {creditInvoices.map((inv) => {
+                  const tot = Number(inv.total || 0);
+                  const paid = Number(inv.paidAmount || 0);
+                  return (
+                    <tr key={String(inv.id)}>
+                      <td className="font-bold">#{String(inv.invoiceNumber)}</td>
+                      <td>{fmtDateTime(String(inv.invoiceDate))}</td>
+                      <td>{String(inv.invoiceType)}</td>
+                      <td className="font-bold">{fmtCurrency(tot)}</td>
+                      <td>{fmtCurrency(paid)}</td>
+                      <td className="font-black text-rose-700">{fmtCurrency(Math.max(0, tot - paid))}</td>
+                    </tr>
+                  );
+                })}
+                {creditInvoices.length === 0 && (
+                  <tr><td colSpan={6} className="text-center p-6 text-slate-400">لا توجد فواتير آجلة مفتوحة لهذا الحساب.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* AS OF HISTORICAL DATE BALANCES MODAL */}
+      {asOfModalOpen && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[4px] border border-[#D4D8DF] shadow-xl max-w-sm w-full p-4 space-y-3 text-xs">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-extrabold text-sm">عرض أرصدة الحسابات بتاريخ سابق</h3>
+              <button type="button" onClick={() => setAsOfModalOpen(false)}><X className="w-4 h-4" /></button>
+            </div>
+            <div>
+              <label className="block font-bold mb-1">اختر التاريخ المطلوب حساب الأرصدة حتى نهايته:</label>
+              <input
+                type="date"
+                value={asOfDraft}
+                onChange={(e) => setAsOfDraft(e.target.value)}
+                className="sahl-input w-full px-3 py-2 font-bold"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setAsOfDate(asOfDraft);
+                  setAsOfModalOpen(false);
+                }}
+                className="sahl-btn-yellow flex-1 py-2"
+              >
+                عرض الأرصدة بهذا التاريخ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAsOfDate("");
+                  setAsOfModalOpen(false);
+                }}
+                className="sahl-tile px-3 py-2"
+              >
+                الرصيد الحالي
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ACCOUNT CREATE/EDIT MODAL */}
+      {modalOpen && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[4px] border border-[#D4D8DF] shadow-2xl max-w-2xl w-full p-4 space-y-3 text-xs max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-extrabold text-sm">{editId ? "تعديل بيانات الحساب" : "تسجيل حساب جديد"}</h3>
+              <button onClick={() => setModalOpen(false)}><X className="w-4 h-4" /></button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-bold mb-1">اسم الحساب * (رقم الهاتف ينسخ تلقائياً)</label>
-                <input type="text" value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold" />
+                <input type="text" value={name} onChange={(e) => setName(e.target.value)} className="sahl-input w-full px-3 py-1.5 font-bold" />
               </div>
               <div>
                 <label className="block font-bold mb-1">طبيعة الحساب</label>
-                <select value={accountType} onChange={(e) => setAccountType(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold">
+                <select value={accountType} onChange={(e) => setAccountType(e.target.value)} className="sahl-input w-full px-3 py-1.5 font-bold">
                   <option value="customer">عميل</option>
                   <option value="supplier">مورد</option>
                   <option value="sales_rep">مندوب بيع</option>
@@ -392,11 +774,11 @@ export default function AccountsPage() {
                 <>
                   <div>
                     <label className="block font-bold mb-1">الرصيد الافتتاحي</label>
-                    <input type="number" min="0" step="any" value={openingBalance} onChange={(e) => setOpeningBalance(Number(e.target.value))} className="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold" />
+                    <input type="number" min="0" step="any" value={openingBalance} onChange={(e) => setOpeningBalance(Number(e.target.value))} className="sahl-input w-full px-3 py-1.5 font-bold" />
                   </div>
                   <div>
                     <label className="block font-bold mb-1">نوع الرصيد الافتتاحي</label>
-                    <select value={openingSide} onChange={(e) => setOpeningSide(e.target.value as "debit" | "credit")} className="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold">
+                    <select value={openingSide} onChange={(e) => setOpeningSide(e.target.value as "debit" | "credit")} className="sahl-input w-full px-3 py-1.5 font-bold">
                       <option value="debit">عليه / مدين (لنا عنده)</option>
                       <option value="credit">له / دائن (له عندنا)</option>
                     </select>
@@ -405,42 +787,42 @@ export default function AccountsPage() {
               )}
               <div>
                 <label className="block font-bold mb-1">الموبايل</label>
-                <input type="text" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input type="text" value={phone} onChange={(e) => setPhone(e.target.value)} className="sahl-input w-full px-3 py-1.5" />
               </div>
               <div>
                 <label className="block font-bold mb-1">البريد الإلكتروني</label>
-                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="sahl-input w-full px-3 py-1.5" />
               </div>
               <div>
                 <label className="block font-bold mb-1">العنوان 1 (المحافظة)</label>
-                <input type="text" value={address1} onChange={(e) => setAddress1(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input type="text" value={address1} onChange={(e) => setAddress1(e.target.value)} className="sahl-input w-full px-3 py-1.5" />
               </div>
               <div>
                 <label className="block font-bold mb-1">العنوان 2 / الرمز البريدي</label>
-                <input type="text" value={address2} onChange={(e) => setAddress2(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input type="text" value={address2} onChange={(e) => setAddress2(e.target.value)} className="sahl-input w-full px-3 py-1.5" />
               </div>
               <div>
                 <label className="block font-bold mb-1">التصنيف (منطقة / أهمية)</label>
-                <input type="text" value={classification} onChange={(e) => setClassification(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input type="text" value={classification} onChange={(e) => setClassification(e.target.value)} className="sahl-input w-full px-3 py-1.5" />
               </div>
               <div>
                 <label className="block font-bold mb-1">كود الحساب اليدوي</label>
-                <input type="text" value={code} onChange={(e) => setCode(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" />
+                <input type="text" value={code} onChange={(e) => setCode(e.target.value)} className="sahl-input w-full px-3 py-1.5 font-mono" />
               </div>
               <div>
                 <label className="block font-bold mb-1">الرقم الضريبي</label>
-                <input type="text" value={taxNumber} onChange={(e) => setTaxNumber(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input type="text" value={taxNumber} onChange={(e) => setTaxNumber(e.target.value)} className="sahl-input w-full px-3 py-1.5" />
               </div>
               <div>
-                <label className="block font-bold mb-1">سعر البيع الافتراضي لهذا الحساب</label>
-                <select value={defaultTier} onChange={(e) => setDefaultTier(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2">
+                <label className="block font-bold mb-1">سعر البيع الافتراضي</label>
+                <select value={defaultTier} onChange={(e) => setDefaultTier(e.target.value)} className="sahl-input w-full px-3 py-1.5">
                   <option value="">الافتراضي (قطاعي)</option>
                   {priceTiers.map((t) => <option key={t.id} value={t.id}>{t.nameAr}</option>)}
                 </select>
               </div>
               <div className="sm:col-span-2">
-                <label className="block font-bold mb-1">ملاحظات ثابتة على الحساب (مثل: لا يُسمح بالبيع الآجل)</label>
-                <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <label className="block font-bold mb-1">ملاحظات ثابتة على الحساب (تظهر مع الحسابات تحت المراجعة)</label>
+                <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} className="sahl-input w-full px-3 py-1.5" />
               </div>
               <label className="flex items-center gap-2 font-bold">
                 <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
@@ -448,9 +830,9 @@ export default function AccountsPage() {
               </label>
             </div>
             {formErr && <p className="text-red-600 font-bold">{formErr}</p>}
-            <div className="flex justify-end gap-2 border-t pt-3">
-              <button onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold">إلغاء</button>
-              <button onClick={() => void saveAccount(false)} className="px-5 py-2 rounded-xl bg-blue-700 text-white font-bold">حفظ</button>
+            <div className="flex justify-end gap-2 border-t pt-2">
+              <button onClick={() => setModalOpen(false)} className="sahl-tile px-4 py-1.5">إلغاء</button>
+              <button onClick={() => void saveAccount(false)} className="sahl-btn-green px-5 py-1.5">حفظ الحساب</button>
             </div>
           </div>
         </div>

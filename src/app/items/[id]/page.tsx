@@ -3,6 +3,7 @@
 import React, { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
+import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
 import { simulatePromoOffer } from "@/lib/accounting";
 import { buildBarcodeSvgString } from "@/lib/barcode";
@@ -113,7 +114,8 @@ export default function ItemDetailPage({ params }: { params: Promise<{ id: strin
       {!item ? (
         <div className="bg-white p-8 rounded-2xl text-center text-slate-500">جاري تحميل بيانات الصنف...</div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3">
+          <SahlPageHeader title={`ملف الصنف: ${String(item.nameAr)}`} onRefresh={() => void loadData()} />
           {/* Header Banner */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1">

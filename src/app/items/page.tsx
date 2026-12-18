@@ -2,11 +2,14 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
+import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
 import { ViewCustomizerBar, type ActiveViewConfig } from "@/components/ViewCustomizerBar";
 import type { CachedItem } from "@/lib/client-cache";
 import { buildBarcodeSvgString } from "@/lib/barcode";
+import { formatCategoryLabel } from "@/lib/format";
 import {
   Plus,
   Search,
@@ -21,6 +24,13 @@ import {
   Lock,
   SlidersHorizontal,
   X,
+  FileText,
+  Warehouse,
+  Tag,
+  Barcode,
+  ScanSearch,
+  Share2,
+  AlertTriangle,
 } from "lucide-react";
 
 type CardTab = "general" | "opening" | "units" | "more";
@@ -33,6 +43,7 @@ interface InlineItemEdit {
 }
 
 export default function ItemsPage() {
+  const router = useRouter();
   const {
     bootstrap,
     canAction,
@@ -47,17 +58,27 @@ export default function ItemsPage() {
 
   const items = bootstrap?.items || [];
   const categories = bootstrap?.categories || [];
+  const warehouses = bootstrap?.warehouses || [];
   const units = bootstrap?.units || [];
   const priceTiers = bootstrap?.priceTiers || [];
 
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "out" | "inactive">("all");
   const [search, setSearch] = useState("");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [customizerOpen, setCustomizerOpen] = useState(false);
   const [sortBy, setSortBy] = useState<{ key: string; dir: "asc" | "desc" }>({ key: "itemNumber", dir: "asc" });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(100);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
   const [barcodePrintItems, setBarcodePrintItems] = useState<CachedItem[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Sahl Extra Action Modals (Screenshot 1 left tiles)
+  const [serialModalOpen, setSerialModalOpen] = useState(false);
+  const [serialQuery, setSerialQuery] = useState("");
+  const [validityModalOpen, setValidityModalOpen] = useState(false);
 
   // Quick Inline Multi-Product Edit (Name / Price / Quantity / Barcode)
   const [quickEditMode, setQuickEditMode] = useState(false);
@@ -67,8 +88,8 @@ export default function ItemsPage() {
 
   const [viewConfig, setViewConfig] = useState<ActiveViewConfig>({
     viewMode: "compact_table",
-    visibleColumns: ["itemNumber", "barcode", "nameAr", "categoryName", "unitName", "quantity", "defaultSellPrice", "weightedAvgCost", "joeStoreStatus"],
-    columnOrder: ["itemNumber", "code", "barcode", "nameAr", "categoryName", "unitName", "quantity", "reservedQuantity", "defaultSellPrice", "wholesalePrice", "minSellPrice", "weightedAvgCost", "lastPurchasePrice", "lastPurchaseNetPrice", "expectedProfit", "joeStoreStatus"],
+    visibleColumns: ["itemNumber", "nameAr", "quantity", "weightedAvgCost", "lastPurchasePrice", "defaultSellPrice", "categoryName"],
+    columnOrder: ["itemNumber", "code", "barcode", "nameAr", "quantity", "reservedQuantity", "weightedAvgCost", "lastPurchasePrice", "lastPurchaseNetPrice", "defaultSellPrice", "wholesalePrice", "minSellPrice", "expectedProfit", "unitName", "categoryName", "joeStoreStatus"],
     hiddenWidgets: [],
   });
 
@@ -152,12 +173,35 @@ export default function ItemsPage() {
   }, [filtered, pageSize, safePage]);
 
   useEffect(() => {
-    if (viewConfig.viewMode === "split" && !selectedItemId && filtered[0]) {
+    if (!selectedItemId && filtered[0]) {
       setSelectedItemId(filtered[0].id);
     }
-  }, [viewConfig.viewMode, filtered, selectedItemId]);
+  }, [filtered, selectedItemId]);
 
-  const splitItem = useMemo(() => filtered.find((i) => i.id === selectedItemId) || null, [filtered, selectedItemId]);
+  const activeItem = useMemo(
+    () => filtered.find((i) => i.id === selectedItemId) || items.find((i) => i.id === selectedItemId) || null,
+    [filtered, items, selectedItemId]
+  );
+
+  const serialMatches = useMemo(() => {
+    const q = serialQuery.trim().toLowerCase();
+    if (!q) return [];
+    return items.filter(
+      (i) =>
+        String(i.itemNumber) === q ||
+        (i.barcode || "").toLowerCase().includes(q) ||
+        (i.code || "").toLowerCase().includes(q)
+    ).slice(0, 20);
+  }, [items, serialQuery]);
+
+  function toggleChecked(id: string) {
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   function openNewCard(duplicateFrom?: CachedItem) {
     setCardMode("create");
@@ -274,7 +318,6 @@ export default function ItemsPage() {
         setCardMsg("تم الحفظ وفتح نسخة مكررة!");
       }
     } else if (editingId && editingOriginal) {
-      // Only transmit fields that changed and are permitted to avoid unnecessary 403s
       const payload: Record<string, unknown> = { id: editingId };
       if (canEditName) {
         if (formNameAr.trim() !== editingOriginal.nameAr) payload.nameAr = formNameAr.trim();
@@ -370,6 +413,30 @@ export default function ItemsPage() {
     await refreshSessionAndData(true);
   }
 
+  async function exportExcelList() {
+    const writeXlsxFile = (await import("write-excel-file/browser")).default;
+    if (filtered.length === 0) return;
+    const header = [
+      { value: "رقم الصنف", fontWeight: "bold" as const },
+      { value: "الباركود", fontWeight: "bold" as const },
+      { value: "اسم الصنف", fontWeight: "bold" as const },
+      { value: "الكمية", fontWeight: "bold" as const },
+      { value: "سعر البيع", fontWeight: "bold" as const },
+      ...(showCosts ? [{ value: "متوسط الشراء", fontWeight: "bold" as const }] : []),
+      { value: "التصنيف", fontWeight: "bold" as const },
+    ];
+    const data = filtered.map((i) => [
+      { value: String(i.itemNumber) },
+      { value: String(i.barcode || "") },
+      { value: i.nameAr },
+      { value: String(i.quantity) },
+      { value: String(i.defaultSellPrice) },
+      ...(showCosts ? [{ value: String(i.weightedAvgCost ?? 0) }] : []),
+      { value: i.categoryName },
+    ]);
+    await writeXlsxFile([header, ...data], { rightToLeft: true }, { worker: false }).toFile("sahl-items-list.xlsx");
+  }
+
   function navigateEdit(step: -1 | 1) {
     if (!editingId) return;
     const idx = filtered.findIndex((i) => i.id === editingId);
@@ -378,19 +445,19 @@ export default function ItemsPage() {
   }
 
   const colHeaders: Record<string, string> = {
-    itemNumber: "رقم",
+    itemNumber: "رقم الصنف",
     code: "الكود",
     barcode: "الباركود",
     nameAr: "اسم الصنف",
     categoryName: "التصنيف",
     unitName: "الوحدة",
-    quantity: "الكمية",
+    quantity: "إجمالي الكمية",
     reservedQuantity: "محجوز",
     defaultSellPrice: "سعر البيع",
     wholesalePrice: "سعر الجملة",
     minSellPrice: "أقل سعر",
-    weightedAvgCost: "متوسط الشراء",
-    lastPurchasePrice: "آخر شراء",
+    weightedAvgCost: "متوسط سعر شراء",
+    lastPurchasePrice: "آخر سعر شراء",
     lastPurchaseNetPrice: "آخر شراء صافي",
     expectedProfit: "الربح المتوقع",
     joeStoreStatus: "Joe Store",
@@ -404,7 +471,7 @@ export default function ItemsPage() {
     const ed = inlineEdits[it.id];
     switch (colKey) {
       case "itemNumber":
-        return <span className="font-mono text-slate-500">#{it.itemNumber}</span>;
+        return <span className="font-mono font-bold">{it.itemNumber}</span>;
       case "code":
         return <span className="font-mono text-[11px]">{it.code || "—"}</span>;
       case "barcode":
@@ -416,7 +483,7 @@ export default function ItemsPage() {
               onClick={(e) => e.stopPropagation()}
               onDoubleClick={(e) => e.stopPropagation()}
               onChange={(e) => updateInlineField(it.id, "barcode", e.target.value)}
-              className="w-32 rounded-lg border border-blue-300 bg-white px-2 py-1 font-mono text-[11px] font-bold"
+              className="sahl-input w-28 px-2 py-0.5 font-mono text-[11px] font-bold"
             />
           );
         }
@@ -430,17 +497,17 @@ export default function ItemsPage() {
               onClick={(e) => e.stopPropagation()}
               onDoubleClick={(e) => e.stopPropagation()}
               onChange={(e) => updateInlineField(it.id, "nameAr", e.target.value)}
-              className="min-w-[200px] w-full rounded-lg border border-blue-300 bg-white px-2 py-1 font-bold text-slate-900"
+              className="sahl-input min-w-[200px] w-full px-2 py-0.5 font-bold"
             />
           );
         }
         return (
-          <Link href={`/items/${it.id}`} className="font-bold text-blue-900 hover:underline">
+          <Link href={`/items/${it.id}`} onClick={(e) => e.stopPropagation()} title={it.nameAr} className="font-bold hover:underline block max-w-[260px] truncate">
             {it.nameAr}
           </Link>
         );
       case "categoryName":
-        return <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[11px]">{it.categoryName}</span>;
+        return <span className="text-[11px]">{formatCategoryLabel(it.categoryName)}</span>;
       case "unitName":
         return it.unitName;
       case "quantity":
@@ -454,21 +521,17 @@ export default function ItemsPage() {
               onClick={(e) => e.stopPropagation()}
               onDoubleClick={(e) => e.stopPropagation()}
               onChange={(e) => updateInlineField(it.id, "currentQty", Number(e.target.value))}
-              className="w-20 rounded-lg border border-blue-300 bg-white px-2 py-1 text-center font-extrabold text-slate-900"
+              className="sahl-input w-20 px-1.5 py-0.5 text-center font-extrabold"
             />
           );
         }
         return (
-          <span
-            className={`font-extrabold ${
-              it.quantity <= 0 ? "text-red-600" : it.quantity <= 3 ? "text-amber-600" : "text-emerald-700"
-            }`}
-          >
+          <span className={`font-extrabold ${it.quantity <= 0 ? "text-red-700" : it.quantity <= 3 ? "text-amber-700" : ""}`}>
             {fmtQty(it.quantity)}
           </span>
         );
       case "reservedQuantity":
-        return <span className="text-amber-700 font-bold">{fmtQty(it.reservedQuantity)}</span>;
+        return <span className="font-bold">{fmtQty(it.reservedQuantity)}</span>;
       case "defaultSellPrice":
         if (quickEditMode && canEditPrice) {
           return (
@@ -480,11 +543,11 @@ export default function ItemsPage() {
               onClick={(e) => e.stopPropagation()}
               onDoubleClick={(e) => e.stopPropagation()}
               onChange={(e) => updateInlineField(it.id, "defaultSellPrice", Number(e.target.value))}
-              className="w-24 rounded-lg border border-blue-300 bg-white px-2 py-1 text-center font-extrabold text-blue-800"
+              className="sahl-input w-24 px-1.5 py-0.5 text-center font-extrabold"
             />
           );
         }
-        return <span className="font-bold text-blue-800">{fmtCurrency(it.defaultSellPrice)}</span>;
+        return <span className="font-bold">{fmtCurrency(it.defaultSellPrice)}</span>;
       case "wholesalePrice":
         return fmtCurrency(it.tierPrices?.["tier-wholesale"] ?? it.defaultSellPrice);
       case "minSellPrice":
@@ -496,139 +559,210 @@ export default function ItemsPage() {
       case "lastPurchaseNetPrice":
         return fmtCurrency(it.lastPurchaseNetPrice);
       case "expectedProfit":
-        return <span className="text-emerald-700 font-bold">{fmtCurrency((it.defaultSellPrice || 0) - (it.weightedAvgCost || 0))}</span>;
+        return <span className="font-bold">{fmtCurrency((it.defaultSellPrice || 0) - (it.weightedAvgCost || 0))}</span>;
       case "joeStoreStatus":
         return !it.isActive ? (
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">موقوف</span>
+          <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-bold bg-slate-200 text-slate-700">موقوف</span>
         ) : it.joeStoreProductId ? (
-          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${it.quantity > 0 ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
-            {it.quantity > 0 ? "متاح بالموقع" : "مغلق لنفاده"}
+          <span className={`px-1.5 py-0.5 rounded-[2px] text-[10px] font-bold ${it.quantity > 0 ? "bg-[#E8FAEE] text-[#148A3E]" : "bg-red-100 text-red-700"}`}>
+            {it.quantity > 0 ? "متاح" : "مغلق"}
           </span>
         ) : (
-          <span className="text-slate-400 text-[10px]">محلي فقط</span>
+          <span className="text-slate-400 text-[10px]">محلي</span>
         );
       default:
         return "—";
     }
   }
 
+  const totalFilteredQty = useMemo(() => filtered.reduce((s, i) => s + Number(i.quantity || 0), 0), [filtered]);
+
   return (
-    <AppShell pageKey="items" title="شاشة البضاعة وكارت الصنف">
-      <div className="space-y-3">
-        {/* Top Controls */}
-        <div className="no-print flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-2xl border border-slate-200 shadow-xs">
-          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
-            <div className="relative flex-1 max-w-sm">
-              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
+    <AppShell pageKey="items" title="البضاعة">
+      <div className="space-y-2 text-xs">
+        {/* TOP SAHL HEADER (Screenshot 1) */}
+        <SahlPageHeader
+          title="البضاعة"
+          refreshing={refreshing}
+          onRefresh={async () => {
+            setRefreshing(true);
+            await refreshSessionAndData(true);
+            setRefreshing(false);
+          }}
+          leftActions={
+            <>
+              <button
+                type="button"
+                onClick={() => setAdvancedOpen((v) => !v)}
+                className="sahl-btn-yellow px-3 py-1.5 text-xs flex items-center gap-1.5"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>بحث متقدم</span>
+              </button>
+              {canQuickInline && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickEditMode((v) => !v);
+                    setInlineMsg(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-[3px] border text-xs font-extrabold flex items-center gap-1 ${
+                    quickEditMode
+                      ? "bg-[#19B250] border-[#138C3E] text-white"
+                      : "sahl-tile"
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>{quickEditMode ? "إغلاق التعديل السريع" : "تعديل سريع"}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCustomizerOpen((v) => !v)}
+                title="الأعمدة والعروض"
+                className="sahl-tile px-2.5 py-1.5 text-xs font-black"
+              >
+                ...
+              </button>
+            </>
+          }
+        />
+
+        {customizerOpen && (
+          <ViewCustomizerBar
+            screenKey="items"
+            widgetOptions={[{ key: "summary_bar", labelAr: "شريط ملخص الأعداد" }]}
+            value={viewConfig}
+            onChange={setViewConfig}
+          />
+        )}
+
+        {/* RIGHT-ALIGNED SEARCH & CATEGORY FILTER STRIP (Screenshot 1) */}
+        <div className="no-print sahl-panel p-2 bg-white space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 flex-1 min-w-[220px] max-w-md">
+              <span className="font-extrabold text-slate-700 whitespace-nowrap">بحث عن</span>
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="بحث بالاسم / الباركود / رقم الصنف..."
-                className="w-full pr-9 pl-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
+                placeholder="اسم الصنف / الباركود / رقم الصنف..."
+                className="sahl-input flex-1 px-2.5 py-1.5 text-xs font-bold"
               />
             </div>
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
-            >
-              <option value="all">كل التصنيفات ({fmtNum(items.length)})</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>{c.nameAr}</option>
-              ))}
-            </select>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as "all" | "active" | "out" | "inactive")}
-              className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
-            >
-              <option value="all">كل الحالات ({fmtNum(items.length)})</option>
-              <option value="active">متاح بالموقع</option>
-              <option value="out">نفد المخزون (0)</option>
-              <option value="inactive">موقوف</option>
-            </select>
+
+            <div className="flex items-center gap-1.5">
+              <span className="font-extrabold text-slate-700">التصنيف</span>
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="sahl-input px-2.5 py-1.5 text-xs font-bold min-w-[160px]"
+              >
+                <option value="all">كل التصنيفات ({fmtNum(items.length)})</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{formatCategoryLabel(c.nameAr)}</option>
+                ))}
+              </select>
+              {(search || categoryFilter !== "all" || statusFilter !== "all") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setCategoryFilter("all");
+                    setStatusFilter("all");
+                  }}
+                  title="مسح البحث"
+                  className="sahl-tile px-2 py-1.5 text-slate-600 hover:text-red-600"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Pagination Compact Controls */}
+            <div className="mr-auto flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
+              <span>عرض:</span>
+              <select
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+                className="sahl-input px-1.5 py-1 text-[11px] font-bold"
+              >
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+                <option value={250}>250</option>
+                <option value={0}>الكل ({fmtNum(filtered.length)})</option>
+              </select>
+              {pageSize > 0 && totalPages > 1 && (
+                <div className="flex items-center gap-1">
+                  <button
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="sahl-tile px-2 py-1 disabled:opacity-40"
+                  >
+                    السابق
+                  </button>
+                  <span>{fmtNum(safePage)}/{fmtNum(totalPages)}</span>
+                  <button
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="sahl-tile px-2 py-1 disabled:opacity-40"
+                  >
+                    التالي
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {canQuickInline && (
-              <button
-                onClick={() => {
-                  setQuickEditMode((v) => !v);
-                  setInlineMsg(null);
-                }}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition ${
-                  quickEditMode
-                    ? "bg-amber-600 text-white border-amber-700 shadow-xs"
-                    : "bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100"
-                }`}
-              >
-                <SlidersHorizontal className="w-4 h-4" />
-                <span>{quickEditMode ? "إغلاق التعديل السريع" : "تعديل سريع لكل المنتجات"}</span>
-              </button>
-            )}
-            {canAction("items.create") && (
-              <button
-                onClick={() => openNewCard()}
-                className="px-3.5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold flex items-center gap-1"
-              >
-                <Plus className="w-4 h-4" />
-                <span>صنف جديد</span>
-              </button>
-            )}
-            {canAction("items.print_barcode") && (
-              <button
-                onClick={() => {
-                  setBarcodePrintItems(filtered.slice(0, 24));
-                  setTimeout(() => window.print(), 100);
-                }}
-                className="px-3 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold flex items-center gap-1"
-              >
-                <Printer className="w-4 h-4" />
-                <span>طباعة باركود</span>
-              </button>
-            )}
-            <ViewCustomizerBar
-              screenKey="items"
-              widgetOptions={[{ key: "summary_bar", labelAr: "شريط ملخص الأعداد" }]}
-              value={viewConfig}
-              onChange={setViewConfig}
-            />
-          </div>
+          {advancedOpen && (
+            <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-slate-200">
+              <span className="font-bold text-slate-600">حالة المخزون والمتجر:</span>
+              {[
+                { k: "all", l: "كل الأصناف" },
+                { k: "active", l: "متوفر بالمخزن" },
+                { k: "out", l: "رصيد صفر (مغلق بالموقع)" },
+                { k: "inactive", l: "أصناف موقوفة" },
+              ].map((st) => (
+                <button
+                  key={st.k}
+                  type="button"
+                  onClick={() => setStatusFilter(st.k as "all" | "active" | "out" | "inactive")}
+                  className={`px-2.5 py-1 rounded-[2px] border text-[11px] font-bold ${
+                    statusFilter === st.k
+                      ? "bg-[#26A9E0] border-[#1B90C2] text-white"
+                      : "bg-[#F4F5F7] border-[#D4D8DF] text-slate-700"
+                  }`}
+                >
+                  {st.l}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Sticky Quick Edit Save Bar */}
         {quickEditMode && (
-          <div className="no-print bg-amber-50 border border-amber-300 p-3 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs sticky top-14 z-20 shadow-sm">
+          <div className="no-print bg-[#FFF8DF] border border-[#E5C547] p-2.5 rounded-[3px] flex flex-wrap items-center justify-between gap-3 sticky top-16 z-20">
             <div className="space-y-0.5">
               <div className="font-extrabold text-amber-950">
                 وضع التعديل السريع للمنتجات ({Object.keys(inlineEdits).length} تعديل معلق)
               </div>
-              <div className="text-[11px] text-amber-800 flex flex-wrap gap-3">
-                <span>الحقول المتاحة لك:</span>
-                <span className={canEditName ? "text-emerald-800 font-bold" : "text-slate-500"}>{canEditName ? "✓ الاسم" : "🔒 الاسم"}</span>
-                <span className={canEditPrice ? "text-emerald-800 font-bold" : "text-slate-500"}>{canEditPrice ? "✓ السعر" : "🔒 السعر"}</span>
-                <span className={canEditQty ? "text-emerald-800 font-bold" : "text-slate-500"}>{canEditQty ? "✓ الكمية" : "🔒 الكمية"}</span>
-                <span className={canEditBarcode ? "text-emerald-800 font-bold" : "text-slate-500"}>{canEditBarcode ? "✓ الباركود" : "🔒 الباركود"}</span>
+              <div className="text-[11px] text-amber-900 flex flex-wrap gap-3">
+                <span className={canEditName ? "text-[#169F47] font-bold" : "text-slate-500"}>{canEditName ? "✓ الاسم" : "🔒 الاسم"}</span>
+                <span className={canEditPrice ? "text-[#169F47] font-bold" : "text-slate-500"}>{canEditPrice ? "✓ السعر" : "🔒 السعر"}</span>
+                <span className={canEditQty ? "text-[#169F47] font-bold" : "text-slate-500"}>{canEditQty ? "✓ الكمية" : "🔒 الكمية"}</span>
+                <span className={canEditBarcode ? "text-[#169F47] font-bold" : "text-slate-500"}>{canEditBarcode ? "✓ الباركود" : "🔒 الباركود"}</span>
               </div>
             </div>
             <div className="flex items-center gap-2">
               {Object.keys(inlineEdits).length > 0 && (
                 <>
-                  <button
-                    onClick={() => setInlineEdits({})}
-                    disabled={inlineSaving}
-                    className="px-3 py-2 rounded-xl bg-white border border-slate-300 font-bold text-slate-700"
-                  >
-                    إلغاء التعديلات
+                  <button onClick={() => setInlineEdits({})} disabled={inlineSaving} className="sahl-tile px-3 py-1.5">
+                    إلغاء
                   </button>
-                  <button
-                    onClick={() => void saveInlineEdits()}
-                    disabled={inlineSaving}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold flex items-center gap-1.5"
-                  >
-                    <Save className="w-4 h-4" />
-                    <span>{inlineSaving ? "جاري الحفظ والمزامنة..." : `حفظ (${Object.keys(inlineEdits).length}) ومزامنة مع Joe Store`}</span>
+                  <button onClick={() => void saveInlineEdits()} disabled={inlineSaving} className="sahl-btn-green px-4 py-1.5 flex items-center gap-1">
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{inlineSaving ? "جاري الحفظ..." : `حفظ (${Object.keys(inlineEdits).length}) ومزامنة مع Joe Store`}</span>
                   </button>
                 </>
               )}
@@ -637,247 +771,469 @@ export default function ItemsPage() {
         )}
 
         {inlineMsg && (
-          <div className={`no-print px-4 py-2.5 rounded-xl border text-xs font-bold ${inlineMsg.ok ? "bg-emerald-50 border-emerald-200 text-emerald-900" : "bg-red-50 border-red-200 text-red-800"}`}>
+          <div className={`no-print px-3 py-2 rounded-[3px] border font-bold ${inlineMsg.ok ? "bg-[#E8FAEE] border-[#8AD7A4] text-[#0E6D31]" : "bg-red-50 border-red-300 text-red-800"}`}>
             {inlineMsg.text}
           </div>
         )}
 
-        {/* Summary & Pagination Strip */}
-        {!viewConfig.hiddenWidgets.includes("summary_bar") && (
-          <div className="no-print flex flex-wrap items-center justify-between gap-3 text-xs font-bold text-slate-600 px-1">
-            <div className="flex flex-wrap gap-3">
-              <span>نتائج البحث: {fmtNum(filtered.length)} صنف</span>
-              <span>|</span>
-              <span>إجمالي الكميات: {fmtQty(filtered.reduce((s, i) => s + i.quantity, 0))}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span>عرض في الصفحة:</span>
-              <select
-                value={pageSize}
-                onChange={(e) => setPageSize(Number(e.target.value))}
-                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-bold"
-              >
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-                <option value={250}>250</option>
-                <option value={0}>كل المنتجات ({fmtNum(filtered.length)})</option>
-              </select>
-              {pageSize > 0 && totalPages > 1 && (
-                <div className="flex items-center gap-1">
-                  <button
-                    disabled={safePage <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="px-2 py-1 rounded border bg-white disabled:opacity-40"
+        {/* MAIN SPLIT LAYOUT: CENTER SAHL DATA GRID + LEFT SAHL METRO ACTION DOCK (Screenshot 1) */}
+        <div className="no-print flex flex-col xl:flex-row gap-2.5 items-start">
+          {/* Center Table / View Area */}
+          <div className="flex-1 w-full min-w-0">
+            {viewConfig.viewMode === "cards" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {pagedItems.map((it) => (
+                  <div
+                    key={it.id}
+                    onClick={() => setSelectedItemId(it.id)}
+                    className={`sahl-panel p-3 space-y-1.5 cursor-pointer ${
+                      selectedItemId === it.id ? "border-[#19B250] bg-[#E8FAEE]" : "bg-white"
+                    }`}
                   >
-                    السابق
-                  </button>
-                  <span className="px-2">صفحة {fmtNum(safePage)} / {fmtNum(totalPages)}</span>
-                  <button
-                    disabled={safePage >= totalPages}
-                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    className="px-2 py-1 rounded border bg-white disabled:opacity-40"
-                  >
-                    التالي
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* View Mode: Cards */}
-        {viewConfig.viewMode === "cards" && (
-          <div className="no-print grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-            {pagedItems.map((it) => (
-              <div key={it.id} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2 shadow-xs">
-                <div className="flex justify-between items-start gap-2">
-                  <Link href={`/items/${it.id}`} className="font-bold text-sm text-blue-900 hover:underline">
-                    {it.nameAr}
-                  </Link>
-                  <span className="text-[11px] font-mono text-slate-400">#{it.itemNumber}</span>
-                </div>
-                <div className="flex justify-between text-xs text-slate-500">
-                  <span>{it.categoryName}</span>
-                  <span className="font-mono">{it.barcode || "—"}</span>
-                </div>
-                <div className="flex justify-between items-center border-t pt-2">
-                  <span className="font-extrabold text-blue-700 text-sm">{fmtCurrency(it.defaultSellPrice)}</span>
-                  <div className="flex items-center gap-2">
-                    <span className={`text-xs font-extrabold ${it.quantity <= 0 ? "text-red-600" : "text-emerald-700"}`}>
-                      المتاح: {fmtQty(it.quantity)}
-                    </span>
-                    {canEditAny && (
-                      <button onClick={() => openEditCard(it)} title="تعديل" className="p-1 rounded-lg text-blue-700 hover:bg-blue-50">
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <div className="flex justify-between items-start gap-2">
+                      <Link href={`/items/${it.id}`} className="font-extrabold text-slate-900 hover:underline">
+                        {it.nameAr}
+                      </Link>
+                      <span className="font-mono text-slate-500">#{it.itemNumber}</span>
+                    </div>
+                    <div className="flex justify-between text-[11px] text-slate-500">
+                      <span>{it.categoryName}</span>
+                      <span className="font-mono">{it.barcode || "—"}</span>
+                    </div>
+                    <div className="flex justify-between items-center border-t pt-1.5">
+                      <span className="font-black text-[#169F47]">{fmtCurrency(it.defaultSellPrice)}</span>
+                      <span className={`font-extrabold ${it.quantity <= 0 ? "text-red-600" : "text-slate-800"}`}>
+                        المتاح: {fmtQty(it.quantity)}
+                      </span>
+                    </div>
                   </div>
-                </div>
+                ))}
               </div>
-            ))}
-          </div>
-        )}
+            )}
 
-        {/* View Mode: Kanban by Stock Health */}
-        {viewConfig.viewMode === "kanban" && (
-          <div className="no-print grid grid-cols-1 md:grid-cols-3 gap-4">
-            {[
-              { title: "نفد المخزون (مغلق بالموقع)", color: "border-red-300 bg-red-50/40", list: filtered.filter((i) => i.quantity <= 0) },
-              { title: "رصيد حرج (1 - 3)", color: "border-amber-300 bg-amber-50/40", list: filtered.filter((i) => i.quantity > 0 && i.quantity <= 3) },
-              { title: "متوفر بكثرة (> 3)", color: "border-emerald-300 bg-emerald-50/40", list: filtered.filter((i) => i.quantity > 3) },
-            ].map((col) => (
-              <div key={col.title} className={`rounded-2xl border p-3 space-y-2 ${col.color}`}>
-                <h3 className="font-extrabold text-xs text-slate-800">
-                  {col.title} ({fmtNum(col.list.length)})
-                </h3>
-                <div className="space-y-2 max-h-[65vh] overflow-y-auto">
-                  {col.list.slice(0, 40).map((it) => (
-                    <Link
-                      key={it.id}
-                      href={`/items/${it.id}`}
-                      className="block bg-white p-2.5 rounded-xl border border-slate-200 text-xs hover:border-blue-400"
-                    >
-                      <div className="font-bold text-slate-900">{it.nameAr}</div>
-                      <div className="flex justify-between mt-1 text-[11px] text-slate-500">
-                        <span>{fmtCurrency(it.defaultSellPrice)}</span>
-                        <span className="font-bold">كمية: {fmtQty(it.quantity)}</span>
-                      </div>
+            {viewConfig.viewMode === "kanban" && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                {[
+                  { title: "نفد المخزون (مغلق بالموقع)", color: "border-red-300 bg-red-50/40", list: filtered.filter((i) => i.quantity <= 0) },
+                  { title: "رصيد حرج (1 - 3)", color: "border-amber-300 bg-amber-50/40", list: filtered.filter((i) => i.quantity > 0 && i.quantity <= 3) },
+                  { title: "متوفر بكثرة (> 3)", color: "border-emerald-300 bg-emerald-50/40", list: filtered.filter((i) => i.quantity > 3) },
+                ].map((col) => (
+                  <div key={col.title} className={`rounded-[3px] border p-2.5 space-y-2 ${col.color}`}>
+                    <h3 className="font-extrabold text-xs text-slate-800">{col.title} ({fmtNum(col.list.length)})</h3>
+                    <div className="space-y-1.5 max-h-[60vh] overflow-y-auto">
+                      {col.list.slice(0, 40).map((it) => (
+                        <Link
+                          key={it.id}
+                          href={`/items/${it.id}`}
+                          className="block bg-white p-2 rounded-[2px] border border-[#D4D8DF] hover:border-[#19B250]"
+                        >
+                          <div className="font-bold text-slate-900">{it.nameAr}</div>
+                          <div className="flex justify-between mt-1 text-[11px] text-slate-500">
+                            <span>{fmtCurrency(it.defaultSellPrice)}</span>
+                            <span className="font-bold">كمية: {fmtQty(it.quantity)}</span>
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {(viewConfig.viewMode === "compact_table" || viewConfig.viewMode === "comfortable_table" || viewConfig.viewMode === "split") && (
+              <div className={`grid gap-2.5 ${viewConfig.viewMode === "split" ? "grid-cols-1 lg:grid-cols-12" : "grid-cols-1"}`}>
+                <div className={`${viewConfig.viewMode === "split" ? "lg:col-span-8" : ""} sahl-panel overflow-x-auto max-h-[68vh] overflow-y-auto`}>
+                  <table className="sahl-grid">
+                    <thead className="sticky top-0 z-10">
+                      <tr>
+                        <th className="w-8 text-center">
+                          <input
+                            type="checkbox"
+                            checked={pagedItems.length > 0 && pagedItems.every((i) => checkedIds.has(i.id))}
+                            onChange={(e) => {
+                              if (e.target.checked) setCheckedIds(new Set(pagedItems.map((i) => i.id)));
+                              else setCheckedIds(new Set());
+                            }}
+                          />
+                        </th>
+                        {visibleCols.map((colKey) => (
+                          <th key={colKey}>
+                            <button type="button" onClick={() => toggleSort(colKey)} className="flex items-center gap-1 hover:text-[#169F47]">
+                              <span>{colHeaders[colKey] || colKey}</span>
+                              <ArrowUpDown className="w-3 h-3 text-slate-500" />
+                            </button>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pagedItems.map((it) => {
+                        const isDirty = Boolean(inlineEdits[it.id]);
+                        const isSelected = selectedItemId === it.id;
+                        return (
+                          <tr
+                            key={it.id}
+                            onClick={() => setSelectedItemId(it.id)}
+                            onDoubleClick={() => {
+                              if (!quickEditMode) router.push(`/items/${it.id}`);
+                            }}
+                            className={`cursor-pointer ${
+                              isDirty
+                                ? "!bg-amber-100"
+                                : isSelected
+                                  ? "sahl-row-selected font-bold"
+                                  : ""
+                            } ${viewConfig.viewMode === "comfortable_table" ? "h-11" : "h-7"}`}
+                          >
+                            <td className="text-center" onClick={(e) => e.stopPropagation()}>
+                              <input
+                                type="checkbox"
+                                checked={checkedIds.has(it.id)}
+                                onChange={() => toggleChecked(it.id)}
+                              />
+                            </td>
+                            {visibleCols.map((colKey) => (
+                              <td key={colKey} className="whitespace-nowrap">
+                                {renderCell(it, colKey)}
+                              </td>
+                            ))}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot className="sticky bottom-0">
+                      <tr>
+                        <td className="text-center">{fmtNum(filtered.length)}</td>
+                        {visibleCols.map((colKey) => (
+                          <td key={colKey}>
+                            {colKey === "nameAr"
+                              ? `الإجمالي (${fmtNum(filtered.length)} صنف)`
+                              : colKey === "quantity"
+                                ? fmtQty(totalFilteredQty)
+                                : ""}
+                          </td>
+                        ))}
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+
+                {viewConfig.viewMode === "split" && activeItem && (
+                  <div className="lg:col-span-4 sahl-panel p-3.5 space-y-2.5 h-fit sticky top-16 bg-white">
+                    <h3 className="font-extrabold text-sm text-slate-900">{activeItem.nameAr}</h3>
+                    <div className="space-y-1.5 bg-[#F5F6F8] border border-[#D4D8DF] p-2.5 rounded-[2px]">
+                      <div className="flex justify-between"><span>التصنيف:</span><strong>{activeItem.categoryName}</strong></div>
+                      <div className="flex justify-between"><span>الباركود:</span><strong className="font-mono">{activeItem.barcode || "—"}</strong></div>
+                      <div className="flex justify-between"><span>المتاح:</span><strong>{fmtQty(activeItem.quantity)}</strong></div>
+                      <div className="flex justify-between"><span>سعر القطاعي:</span><strong>{fmtCurrency(activeItem.defaultSellPrice)}</strong></div>
+                      {showCosts && <div className="flex justify-between"><span>متوسط التكلفة:</span><strong>{fmtCurrency(activeItem.weightedAvgCost)}</strong></div>}
+                    </div>
+                    {activeItem.barcode && (
+                      <div
+                        className="border p-2 bg-white rounded-[2px]"
+                        dangerouslySetInnerHTML={{ __html: buildBarcodeSvgString(activeItem.barcode) }}
+                      />
+                    )}
+                    <Link href={`/items/${activeItem.id}`} className="sahl-btn-green block text-center w-full py-2">
+                      فتح ملف ذكاء المنتج وحركة الصنف
                     </Link>
-                  ))}
-                </div>
+                  </div>
+                )}
               </div>
-            ))}
+            )}
           </div>
-        )}
 
-        {/* View Mode: Table (compact / comfortable / split) */}
-        {(viewConfig.viewMode === "compact_table" || viewConfig.viewMode === "comfortable_table" || viewConfig.viewMode === "split") && (
-          <div className={`no-print grid gap-4 ${viewConfig.viewMode === "split" ? "grid-cols-1 lg:grid-cols-12" : "grid-cols-1"}`}>
-            <div className={`${viewConfig.viewMode === "split" ? "lg:col-span-8" : ""} bg-white rounded-2xl border border-slate-200 shadow-xs overflow-x-auto`}>
-              <table className="w-full text-xs text-right">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+          {/* LEFT ACTION TILES PANEL + WAREHOUSE QUANTITIES MINI-TABLE (Screenshot 1) */}
+          <aside className="w-full xl:w-56 shrink-0 space-y-2">
+            {/* Row 1: New / Edit / Delete Square Tiles */}
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                disabled={!canAction("items.create")}
+                onClick={() => openNewCard()}
+                className="sahl-tile py-2.5 px-1 flex flex-col items-center justify-center gap-1"
+              >
+                <Plus className="w-5 h-5 text-[#26A9E0] stroke-[2.5]" />
+                <span>جديد</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!canEditAny || !activeItem}
+                onClick={() => activeItem && openEditCard(activeItem)}
+                className="sahl-tile py-2.5 px-1 flex flex-col items-center justify-center gap-1"
+              >
+                <Edit3 className="w-5 h-5 text-[#D97706]" />
+                <span>تعديل</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!canAction("items.delete") || !activeItem}
+                onClick={() => activeItem && void deleteItem(activeItem)}
+                className="sahl-tile py-2.5 px-1 flex flex-col items-center justify-center gap-1"
+              >
+                <Trash2 className="w-5 h-5 text-red-600" />
+                <span>حذف</span>
+              </button>
+            </div>
+
+            {/* Print + Share/Export Excel */}
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setBarcodePrintItems(filtered.slice(0, 60));
+                  setTimeout(() => window.print(), 100);
+                }}
+                className="sahl-tile flex-1 py-2 px-2 flex items-center justify-center gap-1.5"
+              >
+                <Printer className="w-4 h-4 text-slate-800" />
+                <span>طباعة قائمة الأصناف</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void exportExcelList()}
+                title="تصدير قائمة الأصناف إلى Excel"
+                className="sahl-tile px-2.5 py-2 flex items-center justify-center gap-1 text-[#15803D]"
+              >
+                <Share2 className="w-3.5 h-3.5 text-[#26A9E0]" />
+                <span className="text-[10px]">Excel</span>
+              </button>
+            </div>
+
+            {/* Reports & Operations Tiles */}
+            <button
+              type="button"
+              disabled={!activeItem}
+              onClick={() => activeItem && router.push(`/items/${activeItem.id}`)}
+              className="sahl-tile w-full py-2 px-3 flex items-center justify-between"
+            >
+              <span>تقرير حركة الصنف</span>
+              <span className="w-5 h-5 rounded-[2px] bg-[#F3C832] flex items-center justify-center text-slate-900">
+                <FileText className="w-3.5 h-3.5" />
+              </span>
+            </button>
+
+            <Link
+              href="/reports?tab=inventory_value"
+              className="sahl-tile w-full py-2 px-3 flex items-center justify-between"
+            >
+              <span>تقرير بضاعة مخزن</span>
+              <span className="w-5 h-5 rounded-[2px] bg-[#F3C832] flex items-center justify-center text-slate-900">
+                <BarChart3 className="w-3.5 h-3.5" />
+              </span>
+            </Link>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <Link
+                href="/stocktake"
+                className="sahl-tile py-2 px-2 flex items-center justify-center gap-1 text-[11px]"
+              >
+                <Warehouse className="w-3.5 h-3.5 text-[#26A9E0]" />
+                <span>حركة مخزن</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setValidityModalOpen(true)}
+                className="sahl-tile py-2 px-2 flex items-center justify-center gap-1 text-[11px]"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                <span>صلاحية الأصناف</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <Link
+                href="/pricing"
+                className="sahl-tile py-2 px-1.5 text-center text-[11px] flex items-center justify-center gap-1"
+              >
+                <Tag className="w-3.5 h-3.5 text-[#D97706]" />
+                <span>تعديل أسعار البيع</span>
+              </Link>
+              <button
+                type="button"
+                disabled={!canAction("items.print_barcode")}
+                onClick={() => {
+                  const chosen =
+                    checkedIds.size > 0
+                      ? filtered.filter((i) => checkedIds.has(i.id))
+                      : activeItem
+                        ? [activeItem]
+                        : filtered.slice(0, 24);
+                  setBarcodePrintItems(chosen);
+                  setTimeout(() => window.print(), 100);
+                }}
+                className="sahl-tile py-2 px-1.5 text-[11px] flex items-center justify-center gap-1"
+              >
+                <Barcode className="w-3.5 h-3.5 text-slate-800" />
+                <span>طباعة ملصقات الباركود</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSerialModalOpen(true)}
+              className="sahl-tile w-full py-2 px-3 flex items-center justify-center gap-1.5"
+            >
+              <ScanSearch className="w-4 h-4 text-[#169F47]" />
+              <span>بحث عن رقم سيريال</span>
+            </button>
+
+            {/* Bottom-Left Warehouse Breakdown Mini-Widget (Screenshot 1) */}
+            <div className="sahl-panel bg-white p-2 space-y-1">
+              <div className="text-[11px] font-extrabold text-[#26A9E0]">
+                كمية الصنف في المخازن
+              </div>
+              <table className="sahl-grid text-[11px]">
+                <thead>
                   <tr>
-                    {visibleCols.map((colKey) => (
-                      <th key={colKey} className="p-2.5 whitespace-nowrap">
-                        <button onClick={() => toggleSort(colKey)} className="flex items-center gap-1 hover:text-blue-700">
-                          <span>{colHeaders[colKey] || colKey}</span>
-                          <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                        </button>
-                      </th>
-                    ))}
-                    <th className="p-2.5 text-center">إجراءات</th>
+                    <th>المخزن</th>
+                    <th className="text-center">المتاح</th>
+                    <th className="text-center">كمية حجز</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {pagedItems.map((it) => {
-                    const isDirty = Boolean(inlineEdits[it.id]);
+                <tbody>
+                  {warehouses.map((w) => {
+                    const whData = activeItem?.stockByWarehouse?.[w.id];
+                    const qty = whData ? whData.qty : w.isDefault ? activeItem?.quantity ?? 0 : 0;
+                    const res = whData ? whData.reserved : w.isDefault ? activeItem?.reservedQuantity ?? 0 : 0;
                     return (
-                    <tr
-                      key={it.id}
-                      onClick={() => setSelectedItemId(it.id)}
-                      onDoubleClick={() => {
-                        if (!quickEditMode) window.location.href = `/items/${it.id}`;
-                      }}
-                      className={`cursor-pointer ${
-                        isDirty ? "bg-amber-50/70" : selectedItemId === it.id ? "bg-blue-50/70" : "hover:bg-slate-50"
-                      } ${viewConfig.viewMode === "comfortable_table" ? "h-12" : "h-9"}`}
-                    >
-                      {visibleCols.map((colKey) => (
-                        <td key={colKey} className="p-2 whitespace-nowrap">
-                          {renderCell(it, colKey)}
-                        </td>
-                      ))}
-                      <td className="p-2 text-center whitespace-nowrap">
-                        <div className="flex items-center justify-center gap-1">
-                          <Link href={`/items/${it.id}`} title="التحليل وحركة الصنف" className="p-1.5 rounded-lg text-indigo-700 hover:bg-indigo-50">
-                            <BarChart3 className="w-3.5 h-3.5" />
-                          </Link>
-                          {canEditAny && (
-                            <button onClick={(e) => { e.stopPropagation(); openEditCard(it); }} title="تعديل الصنف" className="p-1.5 rounded-lg text-blue-700 hover:bg-blue-50">
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {canAction("items.print_barcode") && (
-                            <button
-                              onClick={() => {
-                                setBarcodePrintItems([it]);
-                                setTimeout(() => window.print(), 100);
-                              }}
-                              title="ملصق باركود"
-                              className="p-1.5 rounded-lg text-slate-700 hover:bg-slate-100"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {canAction("items.delete") && (
-                            <button onClick={() => void deleteItem(it)} title="حذف" className="p-1.5 rounded-lg text-red-600 hover:bg-red-50">
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
+                      <tr key={w.id} className="sahl-row-selected font-bold">
+                        <td>{w.name}</td>
+                        <td className="text-center">{fmtQty(qty)}</td>
+                        <td className="text-center">{fmtQty(res)}</td>
+                      </tr>
                     );
                   })}
                 </tbody>
               </table>
             </div>
-
-            {viewConfig.viewMode === "split" && splitItem && (
-              <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-4 space-y-3 h-fit sticky top-16">
-                <h3 className="font-extrabold text-base text-slate-900">{splitItem.nameAr}</h3>
-                <div className="text-xs space-y-1.5 bg-slate-50 p-3 rounded-xl">
-                  <div className="flex justify-between"><span>التصنيف:</span><strong>{splitItem.categoryName}</strong></div>
-                  <div className="flex justify-between"><span>الباركود:</span><strong className="font-mono">{splitItem.barcode || "—"}</strong></div>
-                  <div className="flex justify-between"><span>المتاح:</span><strong>{fmtQty(splitItem.quantity)}</strong></div>
-                  <div className="flex justify-between"><span>سعر القطاعي:</span><strong>{fmtCurrency(splitItem.defaultSellPrice)}</strong></div>
-                  {showCosts && (
-                    <div className="flex justify-between"><span>متوسط التكلفة:</span><strong>{fmtCurrency(splitItem.weightedAvgCost)}</strong></div>
-                  )}
-                </div>
-                {splitItem.barcode && (
-                  <div
-                    className="border rounded-xl p-2 bg-white"
-                    dangerouslySetInnerHTML={{ __html: buildBarcodeSvgString(splitItem.barcode) }}
-                  />
-                )}
-                <Link
-                  href={`/items/${splitItem.id}`}
-                  className="block text-center w-full py-2 rounded-xl bg-blue-700 text-white text-xs font-bold"
-                >
-                  فتح ملف ذكاء المنتج وحركة الصنف
-                </Link>
-              </div>
-            )}
-          </div>
-        )}
+          </aside>
+        </div>
       </div>
 
-      {/* 4-Tab Sahl Item Card Modal (Video 1) */}
+      {/* Serial / Barcode Quick Lookup Modal */}
+      {serialModalOpen && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[4px] border border-[#D4D8DF] shadow-xl max-w-lg w-full p-4 space-y-3 text-xs">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-extrabold text-sm">بحث عن رقم سيريال / باركود / كود صنف</h3>
+              <button type="button" onClick={() => setSerialModalOpen(false)}><X className="w-4 h-4" /></button>
+            </div>
+            <input
+              type="text"
+              autoFocus
+              value={serialQuery}
+              onChange={(e) => setSerialQuery(e.target.value)}
+              placeholder="امسح أو اكتب الباركود / السيريال / رقم الصنف..."
+              className="sahl-input w-full px-3 py-2 font-mono font-bold"
+            />
+            <div className="max-h-64 overflow-y-auto">
+              <table className="sahl-grid">
+                <thead>
+                  <tr>
+                    <th>رقم</th>
+                    <th>الباركود</th>
+                    <th>الصنف</th>
+                    <th>المتاح</th>
+                    <th>البيع</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {serialMatches.map((m) => (
+                    <tr
+                      key={m.id}
+                      onClick={() => {
+                        setSelectedItemId(m.id);
+                        setSerialModalOpen(false);
+                      }}
+                      className="cursor-pointer"
+                    >
+                      <td className="font-mono">#{m.itemNumber}</td>
+                      <td className="font-mono">{m.barcode || "—"}</td>
+                      <td className="font-bold">{m.nameAr}</td>
+                      <td className="font-extrabold">{fmtQty(m.quantity)}</td>
+                      <td className="font-bold text-[#169F47]">{fmtCurrency(m.defaultSellPrice)}</td>
+                    </tr>
+                  ))}
+                  {serialQuery.trim() && serialMatches.length === 0 && (
+                    <tr><td colSpan={5} className="text-center p-4 text-slate-400">لا توجد نتائج مطابقة.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Item Validity / Reorder & Store Status Alerts Modal */}
+      {validityModalOpen && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[4px] border border-[#D4D8DF] shadow-xl max-w-2xl w-full p-4 space-y-3 text-xs max-h-[85vh] flex flex-col">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-extrabold text-sm">متابعة صلاحية ونشاط الأصناف والتنبيهات المخزنية</h3>
+              <button type="button" onClick={() => setValidityModalOpen(false)}><X className="w-4 h-4" /></button>
+            </div>
+            <div className="overflow-y-auto flex-1">
+              <table className="sahl-grid">
+                <thead>
+                  <tr>
+                    <th>رقم</th>
+                    <th>الصنف</th>
+                    <th>الكمية</th>
+                    <th>الحالة</th>
+                    <th>فحص</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items
+                    .filter((i) => !i.isActive || i.quantity <= 3)
+                    .slice(0, 80)
+                    .map((i) => (
+                      <tr key={i.id}>
+                        <td className="font-mono">#{i.itemNumber}</td>
+                        <td className="font-bold">{i.nameAr}</td>
+                        <td className="font-extrabold text-red-700">{fmtQty(i.quantity)}</td>
+                        <td>{!i.isActive ? "موقوف" : i.quantity <= 0 ? "نفد (0)" : "رصيد منخفض"}</td>
+                        <td>
+                          <Link href={`/items/${i.id}`} className="text-[#26A9E0] font-bold hover:underline">
+                            ملف الصنف
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4-Tab Sahl Item Card Modal */}
       {cardOpen && (
         <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full p-5 space-y-4 text-xs">
-            <div className="flex items-center justify-between border-b pb-2.5">
+          <div className="bg-white rounded-[4px] border border-[#D4D8DF] shadow-2xl max-w-2xl w-full p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between border-b pb-2">
               <div className="flex items-center gap-2">
-                <h3 className="font-extrabold text-base text-slate-900">
+                <h3 className="font-extrabold text-sm text-slate-900">
                   {cardMode === "create" ? "كارت صنف جديد" : "تعديل كارت الصنف"}
                 </h3>
                 {cardMode === "edit" && (
                   <div className="flex gap-1">
-                    <button onClick={() => navigateEdit(-1)} className="p-1 rounded border hover:bg-slate-50" title="الصنف السابق">
+                    <button onClick={() => navigateEdit(-1)} className="sahl-tile p-1" title="الصنف السابق">
                       <ChevronRight className="w-4 h-4" />
                     </button>
-                    <button onClick={() => navigateEdit(1)} className="p-1 rounded border hover:bg-slate-50" title="الصنف اللاحق">
+                    <button onClick={() => navigateEdit(1)} className="sahl-tile p-1" title="الصنف اللاحق">
                       <ChevronLeft className="w-4 h-4" />
                     </button>
                   </div>
                 )}
               </div>
-              <button onClick={() => setCardOpen(false)}><X className="w-5 h-5" /></button>
+              <button onClick={() => setCardOpen(false)}><X className="w-4 h-4" /></button>
             </div>
 
-            {/* 4 Sahl Tabs */}
-            <div className="flex gap-1.5 border-b pb-2">
+            <div className="flex gap-1 border-b pb-2">
               {[
                 { key: "general", label: "1. عام" },
                 { key: "opening", label: "2. الكمية الافتتاحية" },
@@ -887,8 +1243,8 @@ export default function ItemsPage() {
                 <button
                   key={t.key}
                   onClick={() => setCardTab(t.key as CardTab)}
-                  className={`px-3 py-1.5 rounded-xl font-bold ${
-                    cardTab === t.key ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-700"
+                  className={`px-3 py-1.5 rounded-[2px] font-bold ${
+                    cardTab === t.key ? "bg-[#19B250] text-white" : "sahl-tile"
                   }`}
                 >
                   {t.label}
@@ -908,8 +1264,8 @@ export default function ItemsPage() {
                     disabled={cardMode === "edit" && !canEditName}
                     value={formNameAr}
                     onChange={(e) => setFormNameAr(e.target.value)}
-                    placeholder="مثلاً: موبايل سامسونج الترا / جراب سيليكون..."
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold disabled:bg-slate-100"
+                    placeholder="اسم الصنف..."
+                    className="sahl-input w-full px-3 py-2 font-bold disabled:bg-slate-100"
                   />
                 </div>
                 <div>
@@ -921,7 +1277,7 @@ export default function ItemsPage() {
                     disabled={cardMode === "edit" && !canEditMeta}
                     value={formCatId}
                     onChange={(e) => setFormCatId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 disabled:bg-slate-100"
+                    className="sahl-input w-full px-3 py-2 disabled:bg-slate-100"
                   >
                     <option value="">-- بدون تصنيف --</option>
                     {categories.map((c) => (
@@ -939,7 +1295,7 @@ export default function ItemsPage() {
                       disabled={!canEditQty}
                       value={formCurrentQty}
                       onChange={(e) => setFormCurrentQty(Number(e.target.value))}
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold disabled:bg-slate-100"
+                      className="sahl-input w-full px-3 py-2 font-bold disabled:bg-slate-100"
                     />
                   ) : (
                     <input
@@ -947,7 +1303,7 @@ export default function ItemsPage() {
                       value={formNewCat}
                       onChange={(e) => setFormNewCat(e.target.value)}
                       placeholder="اكتب اسم تصنيف جديد..."
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                      className="sahl-input w-full px-3 py-2"
                     />
                   )}
                 </div>
@@ -963,7 +1319,7 @@ export default function ItemsPage() {
                     disabled={cardMode === "edit" && !canEditPrice}
                     value={formSellPrice}
                     onChange={(e) => setFormSellPrice(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold disabled:bg-slate-100"
+                    className="sahl-input w-full px-3 py-2 font-bold disabled:bg-slate-100"
                   />
                 </div>
                 <div>
@@ -978,7 +1334,7 @@ export default function ItemsPage() {
                     disabled={cardMode === "edit" && !canEditPrice}
                     value={formMinSell}
                     onChange={(e) => setFormMinSell(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 disabled:bg-slate-100"
+                    className="sahl-input w-full px-3 py-2 disabled:bg-slate-100"
                   />
                 </div>
                 {priceTiers
@@ -992,31 +1348,20 @@ export default function ItemsPage() {
                         step="any"
                         disabled={cardMode === "edit" && !canEditPrice}
                         value={formTierPrices[t.id] ?? 0}
-                        onChange={(e) =>
-                          setFormTierPrices((p) => ({ ...p, [t.id]: Number(e.target.value) }))
-                        }
-                        className="w-full rounded-xl border border-slate-300 px-3 py-2 disabled:bg-slate-100"
+                        onChange={(e) => setFormTierPrices((p) => ({ ...p, [t.id]: Number(e.target.value) }))}
+                        className="sahl-input w-full px-3 py-2 disabled:bg-slate-100"
                       />
                     </div>
                   ))}
                 {cardMode === "edit" && (
                   <label className="sm:col-span-2 flex items-center gap-2 font-bold pt-1">
-                    <input
-                      type="checkbox"
-                      disabled={!canEditMeta}
-                      checked={formIsActive}
-                      onChange={(e) => setFormIsActive(e.target.checked)}
-                    />
+                    <input type="checkbox" disabled={!canEditMeta} checked={formIsActive} onChange={(e) => setFormIsActive(e.target.checked)} />
                     <span>الصنف نشط ومتاح للبيع والمزامنة بالموقع</span>
                   </label>
                 )}
                 {cardMode === "create" && (
-                  <label className="sm:col-span-2 flex items-center gap-2 font-bold pt-1 text-indigo-800">
-                    <input
-                      type="checkbox"
-                      checked={formPublishStore}
-                      onChange={(e) => setFormPublishStore(e.target.checked)}
-                    />
+                  <label className="sm:col-span-2 flex items-center gap-2 font-bold pt-1 text-[#169F47]">
+                    <input type="checkbox" checked={formPublishStore} onChange={(e) => setFormPublishStore(e.target.checked)} />
                     <span>نشر الصنف مباشرة على متجر Joe Store أونلاين وربطه تلقائياً</span>
                   </label>
                 )}
@@ -1025,14 +1370,12 @@ export default function ItemsPage() {
 
             {cardTab === "opening" && (
               <div className="space-y-3">
-                <div className="bg-amber-50 border border-amber-200 text-amber-900 p-3 rounded-xl font-semibold">
-                  ملاحظة برنامج سهل: الكمية الافتتاحية وتكلفة الشراء (بدون ضريبة) تُسجل لأول مرة فقط؛ وفي وضع التعديل يمكنك تعديل «الكمية الحالية بالمخزن» مباشرة (إذا امتلكت صلاحية تعديل الكمية) أو من شاشة الجرد.
+                <div className="bg-amber-50 border border-amber-300 text-amber-900 p-3 rounded-[2px] font-semibold">
+                  ملاحظة برنامج سهل: الكمية الافتتاحية وتكلفة الشراء تُسجل لأول مرة فقط؛ وفي وضع التعديل يمكنك تعديل الكمية الحالية مباشرة (إذا امتلكت الصلاحية).
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-bold mb-1">
-                      {cardMode === "edit" ? "الكمية الحالية بالمخزن" : "الكمية الافتتاحية"}
-                    </label>
+                    <label className="block font-bold mb-1">{cardMode === "edit" ? "الكمية الحالية بالمخزن" : "الكمية الافتتاحية"}</label>
                     <input
                       type="number"
                       min="0"
@@ -1040,16 +1383,14 @@ export default function ItemsPage() {
                       disabled={cardMode === "edit" && !canEditQty}
                       value={cardMode === "edit" ? formCurrentQty : formOpeningQty}
                       onChange={(e) =>
-                        cardMode === "edit"
-                          ? setFormCurrentQty(Number(e.target.value))
-                          : setFormOpeningQty(Number(e.target.value))
+                        cardMode === "edit" ? setFormCurrentQty(Number(e.target.value)) : setFormOpeningQty(Number(e.target.value))
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold disabled:bg-slate-100"
+                      className="sahl-input w-full px-3 py-2 font-bold disabled:bg-slate-100"
                     />
                   </div>
                   {showCosts && (
                     <div>
-                      <label className="block font-bold mb-1">سعر شراء القطعة (بدون ضريبة)</label>
+                      <label className="block font-bold mb-1">سعر شراء القطعة</label>
                       <input
                         type="number"
                         min="0"
@@ -1057,7 +1398,7 @@ export default function ItemsPage() {
                         disabled={cardMode === "edit"}
                         value={formOpeningCost}
                         onChange={(e) => setFormOpeningCost(Number(e.target.value))}
-                        className="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold disabled:bg-slate-100"
+                        className="sahl-input w-full px-3 py-2 font-bold disabled:bg-slate-100"
                       />
                     </div>
                   )}
@@ -1072,11 +1413,9 @@ export default function ItemsPage() {
                   disabled={cardMode === "edit" && !canEditMeta}
                   value={formUnitId}
                   onChange={(e) => setFormUnitId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 disabled:bg-slate-100"
+                  className="sahl-input w-full px-3 py-2 disabled:bg-slate-100"
                 >
-                  {units.map((u) => (
-                    <option key={u.id} value={u.id}>{u.nameAr}</option>
-                  ))}
+                  {units.map((u) => <option key={u.id} value={u.id}>{u.nameAr}</option>)}
                 </select>
               </div>
             )}
@@ -1094,7 +1433,7 @@ export default function ItemsPage() {
                     value={formBarcode}
                     onChange={(e) => setFormBarcode(e.target.value)}
                     placeholder="يُترك فارغاً للتوليد التلقائي"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono disabled:bg-slate-100"
+                    className="sahl-input w-full px-3 py-2 font-mono disabled:bg-slate-100"
                   />
                 </div>
                 <div>
@@ -1107,7 +1446,7 @@ export default function ItemsPage() {
                     disabled={cardMode === "edit" && !canEditBarcode}
                     value={formCode}
                     onChange={(e) => setFormCode(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono disabled:bg-slate-100"
+                    className="sahl-input w-full px-3 py-2 font-mono disabled:bg-slate-100"
                   />
                 </div>
                 <div>
@@ -1118,7 +1457,7 @@ export default function ItemsPage() {
                     disabled={cardMode === "edit" && !canEditMeta}
                     value={formReorder}
                     onChange={(e) => setFormReorder(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 disabled:bg-slate-100"
+                    className="sahl-input w-full px-3 py-2 disabled:bg-slate-100"
                   />
                 </div>
                 <div>
@@ -1130,41 +1469,33 @@ export default function ItemsPage() {
                     disabled={cardMode === "edit" && !canEditPrice}
                     value={formDiscPct}
                     onChange={(e) => setFormDiscPct(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 disabled:bg-slate-100"
+                    className="sahl-input w-full px-3 py-2 disabled:bg-slate-100"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block font-bold mb-1">مواصفات الصنف (الوصف)</label>
+                  <label className="block font-bold mb-1">مواصفات الصنف</label>
                   <textarea
                     rows={3}
                     disabled={cardMode === "edit" && !canEditMeta}
                     value={formSpecs}
                     onChange={(e) => setFormSpecs(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 disabled:bg-slate-100"
+                    className="sahl-input w-full px-3 py-2 disabled:bg-slate-100"
                   />
                 </div>
               </div>
             )}
 
-            {cardMsg && <p className="text-xs font-bold text-blue-700 bg-blue-50 px-3 py-2 rounded-xl">{cardMsg}</p>}
+            {cardMsg && <p className="text-xs font-bold text-[#169F47] bg-[#E8FAEE] px-3 py-2 rounded-[2px]">{cardMsg}</p>}
 
             <div className="flex flex-wrap gap-2 justify-end border-t pt-3">
-              <button onClick={() => setCardOpen(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold">
-                تراجع
-              </button>
+              <button onClick={() => setCardOpen(false)} className="sahl-tile px-4 py-1.5">تراجع</button>
               {cardMode === "create" && (
                 <>
-                  <button onClick={() => void saveCard("duplicate")} className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold">
-                    حفظ وتكرار
-                  </button>
-                  <button onClick={() => void saveCard("new")} className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold">
-                    حفظ وجديد
-                  </button>
+                  <button onClick={() => void saveCard("duplicate")} className="sahl-btn-yellow px-4 py-1.5">حفظ وتكرار</button>
+                  <button onClick={() => void saveCard("new")} className="sahl-tile px-4 py-1.5">حفظ وجديد</button>
                 </>
               )}
-              <button onClick={() => void saveCard("close")} className="px-5 py-2 rounded-xl bg-blue-700 text-white font-bold">
-                حفظ
-              </button>
+              <button onClick={() => void saveCard("close")} className="sahl-btn-green px-5 py-1.5">حفظ</button>
             </div>
           </div>
         </div>

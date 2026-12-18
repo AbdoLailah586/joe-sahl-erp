@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
 import {
   ACTION_PERMISSIONS_CATALOG,
@@ -206,7 +207,8 @@ export default function SettingsPage() {
 
   return (
     <AppShell pageKey="settings" title="الإعدادات، تفعيل الميزات، والصلاحيات الخماسية">
-      <div className="space-y-4 text-xs">
+      <div className="space-y-3 text-xs">
+        <SahlPageHeader title="الإعدادات، الميزات، والصلاحيات الخماسية" />
         <div className="flex flex-wrap gap-2">
           {canTab("settings", "user_prefs") && (
             <button onClick={() => setTab("user_prefs")} className={`px-4 py-2 rounded-xl font-bold ${tab === "user_prefs" ? "bg-blue-700 text-white" : "bg-white border"}`}>
