@@ -16,7 +16,9 @@ import { enqueueItemsSync } from "@/lib/joe-store-sync";
 export async function POST(req: NextRequest) {
   const ctx = await getAuthContext();
   if (!ctx) return unauthorizedResponse();
-  if (!canPerformAction(ctx, "items.batch_price")) return forbiddenResponse();
+  if (!canPerformAction(ctx, "items.batch_price") || !canPerformAction(ctx, "items.edit_price")) {
+    return forbiddenResponse("تعديل الأسعار مخصص للأدمن أو لأصحاب صلاحية تعديل السعر والتسعير الجماعي");
+  }
 
   const body = await req.json();
   const mode = String(body.mode || "formula"); // manual | formula
@@ -153,7 +155,7 @@ export async function POST(req: NextRequest) {
   });
 
   await bumpCatalogEpoch();
-  await enqueueItemsSync(touchedItemIds, "batch_price");
+  await enqueueItemsSync(touchedItemIds, "batch_price", { syncPrice: true });
 
   return NextResponse.json({ ok: true, updatedCount: touchedItemIds.length });
 }

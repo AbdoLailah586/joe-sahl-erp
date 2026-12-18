@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { eq, sql } from "drizzle-orm";
-import { db } from "@/db";
-import { items, warehouseStock, stockLedger, joeStoreSyncedOrders } from "@/db/schema";
 import { bumpCatalogEpoch } from "@/lib/auth";
+import {
+  applyJoeStoreOrderEvent,
+  applyJoeStoreProductsSync,
+  type IncomingJoeStoreProductSync,
+} from "@/lib/joe-store-sync";
 
 export async function POST(req: NextRequest) {
   const secret = process.env.SYNC_WEBHOOK_SECRET || "";
@@ -22,7 +24,29 @@ export async function POST(req: NextRequest) {
   }
 
   const payload = JSON.parse(rawBody);
-  const eventType = String(payload.event || "order_created"); // order_created | order_cancelled
+  const eventType = String(payload.event || "order_created");
+
+  if (eventType === "products_sync" || eventType === "product_updated") {
+    const rawProds = Array.isArray(payload.products) ? payload.products : payload.product ? [payload.product] : [];
+    const mapped: IncomingJoeStoreProductSync[] = rawProds.map((p: Record<string, unknown>) => ({
+      id: String(p.id || ""),
+      nameAr: p.nameAr != null ? String(p.nameAr) : p.name_ar != null ? String(p.name_ar) : undefined,
+      nameEn: p.nameEn != null ? String(p.nameEn) : p.name_en != null ? String(p.name_en) : undefined,
+      category: p.category != null ? String(p.category) : undefined,
+      brand: p.brand != null ? String(p.brand) : undefined,
+      price: p.price != null ? Number(p.price) : undefined,
+      costPrice: p.costPrice != null ? Number(p.costPrice) : p.cost_price != null ? Number(p.cost_price) : undefined,
+      stockQuantity: p.stockQuantity != null ? Number(p.stockQuantity) : p.stock_quantity != null ? Number(p.stock_quantity) : undefined,
+      isActive: p.isActive !== undefined ? Boolean(p.isActive) : p.is_active !== undefined ? Boolean(p.is_active) : undefined,
+      barcode: p.barcode != null ? String(p.barcode) : undefined,
+      code: p.code != null ? String(p.code) : undefined,
+      imageUrl: p.imageUrl != null ? String(p.imageUrl) : undefined,
+    }));
+    const res = await applyJoeStoreProductsSync(mapped);
+    await bumpCatalogEpoch();
+    return NextResponse.json({ ok: true, ...res });
+  }
+
   const orderId = String(payload.orderId || "");
   const orderNumber = String(payload.orderNumber || orderId);
   const lines = Array.isArray(payload.items) ? payload.items : [];
@@ -31,80 +55,26 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid order payload" }, { status: 400 });
   }
 
-  await db.transaction(async (tx) => {
-    const existing = await tx
-      .select()
-      .from(joeStoreSyncedOrders)
-      .where(eq(joeStoreSyncedOrders.joeOrderId, orderId))
-      .limit(1);
+  const normalizedLines = lines.map((line: Record<string, unknown>) => {
+    const pObj = (line.product as Record<string, unknown>) || {};
+    return {
+      productId: String(line.productId || line.product_id || pObj.id || ""),
+      quantity: Math.max(0, Number(line.quantity || 0)),
+      price: Number(line.price || pObj.price || 0),
+    };
+  });
 
-    if (eventType === "order_created" && existing[0]) return;
-    if (eventType === "order_cancelled" && existing[0]?.orderStatus === "cancelled") return;
-
-    for (const line of lines) {
-      const prodId = String(line.productId || line.product?.id || "");
-      const qty = Math.max(0, Number(line.quantity || 0));
-      const price = Number(line.price || line.product?.price || 0);
-      if (!prodId || qty <= 0) continue;
-
-      const itRows = await tx.select().from(items).where(eq(items.joeStoreProductId, prodId)).limit(1);
-      const it = itRows[0];
-      if (!it) continue;
-
-      const wsRows = await tx
-        .select()
-        .from(warehouseStock)
-        .where(sql`${warehouseStock.warehouseId} = 'wh-main' AND ${warehouseStock.itemId} = ${it.id}`)
-        .limit(1);
-
-      const curQty = Number(wsRows[0]?.quantity ?? 0);
-      const isCancel = eventType === "order_cancelled";
-      const nextQty = isCancel ? curQty + qty : Math.max(0, curQty - qty);
-
-      if (wsRows[0]) {
-        await tx
-          .update(warehouseStock)
-          .set({ quantity: String(nextQty), updatedAt: new Date() })
-          .where(eq(warehouseStock.id, wsRows[0].id));
-      }
-
-      const avgCost = Number(it.weightedAvgCost || 0);
-      const totalSell = Math.round(qty * price * 100) / 100;
-      const totalCost = Math.round(qty * avgCost * 100) / 100;
-
-      await tx.insert(stockLedger).values({
-        id: `led-whk-${crypto.randomUUID().slice(0, 14)}`,
-        itemId: it.id,
-        warehouseId: "wh-main",
-        movementType: isCancel ? "online_return" : "online_sale",
-        refType: "joe_webhook",
-        refId: orderId,
-        refNumber: orderNumber,
-        qtyIn: isCancel ? String(qty) : "0",
-        qtyOut: isCancel ? "0" : String(qty),
-        balanceAfter: String(nextQty),
-        unitSellPrice: String(price),
-        totalSell: String(totalSell),
-        unitCost: String(avgCost),
-        totalCost: String(isCancel ? totalCost : -totalCost),
-        profit: String(isCancel ? 0 : Math.round((totalSell - totalCost) * 100) / 100),
-        notes: isCancel ? `إلغاء أونلاين Webhook #${orderNumber}` : `طلب أونلاين Webhook #${orderNumber}`,
-      });
-    }
-
-    await tx
-      .insert(joeStoreSyncedOrders)
-      .values({
-        joeOrderId: orderId,
-        orderNumber,
-        orderStatus: eventType === "order_cancelled" ? "cancelled" : "confirmed",
-      })
-      .onConflictDoUpdate({
-        target: joeStoreSyncedOrders.joeOrderId,
-        set: { orderStatus: eventType === "order_cancelled" ? "cancelled" : "confirmed", syncedAt: new Date() },
-      });
+  const res = await applyJoeStoreOrderEvent({
+    eventType: eventType === "order_cancelled" ? "order_cancelled" : "order_created",
+    orderId,
+    orderNumber,
+    orderDate: payload.createdAt ? new Date(String(payload.createdAt)) : new Date(),
+    customerName: payload.customerName ? String(payload.customerName) : undefined,
+    customerPhone: payload.customerPhone ? String(payload.customerPhone) : undefined,
+    sourceTag: "joe_webhook",
+    items: normalizedLines,
   });
 
   await bumpCatalogEpoch();
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, ...res });
 }

@@ -6,11 +6,11 @@ import { AppShell } from "@/components/AppShell";
 import { useErp } from "@/context/ErpContext";
 import { simulatePromoOffer } from "@/lib/accounting";
 import { buildBarcodeSvgString } from "@/lib/barcode";
-import { ArrowRight, TrendingUp, AlertTriangle, CheckCircle2, Sparkles } from "lucide-react";
+import { ArrowRight, TrendingUp, AlertTriangle, CheckCircle2, Sparkles, Edit3, Save, Lock } from "lucide-react";
 
 export default function ItemDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { canAction, canTab, fmtCurrency, fmtQty, fmtDateTime, fmtDate } = useErp();
+  const { canAction, canTab, fmtCurrency, fmtQty, fmtDateTime, fmtDate, beep, refreshSessionAndData } = useErp();
 
   const [period, setPeriod] = useState<"month" | "all" | "custom">("all");
   const [fromDate, setFromDate] = useState("");
@@ -18,6 +18,14 @@ export default function ItemDetailPage({ params }: { params: Promise<{ id: strin
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [promoDiscountPct, setPromoDiscountPct] = useState(15);
   const [allocatedOverhead, setAllocatedOverhead] = useState(0);
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [editNameAr, setEditNameAr] = useState("");
+  const [editPrice, setEditPrice] = useState(0);
+  const [editQty, setEditQty] = useState(0);
+  const [editBarcode, setEditBarcode] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
+  const [editMsg, setEditMsg] = useState("");
 
   const loadData = useCallback(async () => {
     const qs = new URLSearchParams({ period });
@@ -40,6 +48,52 @@ export default function ItemDetailPage({ params }: { params: Promise<{ id: strin
   const priceHistory = (data?.priceHistory as Array<Record<string, unknown>>) || [];
   const damageRows = (data?.damageAndComplaints as Array<Record<string, unknown>>) || [];
   const showCosts = canAction("items.view_cost");
+
+  const canEditName = canAction("items.edit_name");
+  const canEditPrice = canAction("items.edit_price");
+  const canEditQty = canAction("items.edit_quantity");
+  const canEditBarcode = canAction("items.edit_barcode");
+  const canEditAnyField = canEditName || canEditPrice || canEditQty || canEditBarcode;
+
+  useEffect(() => {
+    if (item) {
+      setEditNameAr(String(item.nameAr || ""));
+      setEditPrice(Number(item.defaultSellPrice || 0));
+      setEditQty(Number(item.totalQty || 0));
+      setEditBarcode(String(item.barcode || ""));
+    }
+  }, [item]);
+
+  async function saveSingleItemEdits(e: React.FormEvent) {
+    e.preventDefault();
+    if (!item) return;
+    setEditSaving(true);
+    setEditMsg("");
+    try {
+      const payload: Record<string, unknown> = { id: item.id };
+      if (canEditName && editNameAr.trim() !== String(item.nameAr || "")) payload.nameAr = editNameAr.trim();
+      if (canEditPrice && editPrice !== Number(item.defaultSellPrice || 0)) payload.defaultSellPrice = editPrice;
+      if (canEditQty && editQty !== Number(item.totalQty || 0)) payload.currentQty = editQty;
+      if (canEditBarcode && editBarcode.trim() !== String(item.barcode || "")) payload.barcode = editBarcode.trim() || null;
+
+      const res = await fetch("/api/items", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        beep("error");
+        setEditMsg(d.error || "فشل حفظ التعديلات");
+        return;
+      }
+      beep("save");
+      setEditMsg("تم حفظ التعديلات ومزامنتها مع Joe Store بنجاح.");
+      await Promise.all([loadData(), refreshSessionAndData(true)]);
+    } finally {
+      setEditSaving(false);
+    }
+  }
 
   const activeBatch = batches.find((b) => Number(b.remainingQty) > 0) || batches[0];
   const promoSim =
@@ -83,7 +137,91 @@ export default function ItemDetailPage({ params }: { params: Promise<{ id: strin
                 dangerouslySetInnerHTML={{ __html: buildBarcodeSvgString(String(item.barcode), 36) }}
               />
             )}
+            {canEditAnyField && (
+              <button
+                onClick={() => setEditOpen((v) => !v)}
+                className="px-3.5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>{editOpen ? "إغلاق التعديل" : "تعديل الاسم / السعر / الكمية / الباركود"}</span>
+              </button>
+            )}
           </div>
+
+          {editOpen && canEditAnyField && (
+            <form onSubmit={(e) => void saveSingleItemEdits(e)} className="bg-white p-4 rounded-2xl border border-blue-200 shadow-xs space-y-3 text-xs">
+              <h3 className="font-extrabold text-sm text-blue-950">تعديل بيانات المنتج الأساسية (يتزامن فورياً مع متجر Joe Store)</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="font-bold mb-1 flex items-center gap-1">
+                    <span>الاسم</span>
+                    {!canEditName && <Lock className="w-3 h-3 text-amber-600" />}
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canEditName}
+                    value={editNameAr}
+                    onChange={(e) => setEditNameAr(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold mb-1 flex items-center gap-1">
+                    <span>سعر البيع</span>
+                    {!canEditPrice && <Lock className="w-3 h-3 text-amber-600" />}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    disabled={!canEditPrice}
+                    value={editPrice}
+                    onChange={(e) => setEditPrice(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold mb-1 flex items-center gap-1">
+                    <span>الكمية الحالية بالمخزن</span>
+                    {!canEditQty && <Lock className="w-3 h-3 text-amber-600" />}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    disabled={!canEditQty}
+                    value={editQty}
+                    onChange={(e) => setEditQty(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold mb-1 flex items-center gap-1">
+                    <span>الباركود</span>
+                    {!canEditBarcode && <Lock className="w-3 h-3 text-amber-600" />}
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canEditBarcode}
+                    value={editBarcode}
+                    onChange={(e) => setEditBarcode(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono disabled:bg-slate-100"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                {editMsg && <span className="font-bold text-emerald-700">{editMsg}</span>}
+                <button
+                  type="submit"
+                  disabled={editSaving}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1 mr-auto"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{editSaving ? "جاري الحفظ..." : "حفظ التعديلات ومزامنة المتجر"}</span>
+                </button>
+              </div>
+            </form>
+          )}
 
           {/* Voice 2: Decision Recommendations & Product Intelligence */}
           {canTab("item_intel", "decision") && intel && (

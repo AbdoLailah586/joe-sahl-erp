@@ -106,7 +106,7 @@ export default function SalesScanPage() {
   }
 
   const quickMatches = scanInput.trim()
-    ? items.filter((i) => `${i.nameAr} ${i.barcode || ""} ${i.code || ""}`.toLowerCase().includes(scanInput.trim().toLowerCase())).slice(0, 8)
+    ? items.filter((i) => i.isActive && `${i.nameAr} ${i.barcode || ""} ${i.code || ""}`.toLowerCase().includes(scanInput.trim().toLowerCase())).slice(0, 8)
     : [];
 
   return (

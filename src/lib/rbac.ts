@@ -20,6 +20,16 @@ export function canPerformAction(ctx: AuthContext, actionKey: string): boolean {
   return Boolean(ctx.permissions.actionPermissions[actionKey]);
 }
 
+export function canEditAnyItemField(ctx: AuthContext): boolean {
+  return (
+    canPerformAction(ctx, "items.edit") ||
+    canPerformAction(ctx, "items.edit_price") ||
+    canPerformAction(ctx, "items.edit_name") ||
+    canPerformAction(ctx, "items.edit_quantity") ||
+    canPerformAction(ctx, "items.edit_barcode")
+  );
+}
+
 export function getMaxDiscountPct(ctx: AuthContext): number {
   if (ctx.effectiveUser.isFullAdmin) return 100;
   const val = ctx.permissions.actionPermissions["pos.max_discount_pct"];

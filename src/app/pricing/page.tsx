@@ -11,6 +11,7 @@ export default function BatchPricingPage() {
   const categories = bootstrap?.categories || [];
   const priceTiers = bootstrap?.priceTiers || [];
   const showCosts = canAction("items.view_cost");
+  const canEditPrices = canAction("items.batch_price") && canAction("items.edit_price");
 
   const [categoryId, setCategoryId] = useState("all");
   const [search, setSearch] = useState("");
@@ -83,8 +84,10 @@ export default function BatchPricingPage() {
       if (res.ok) {
         beep("save");
         setManualEdits({});
-        setMsg(`تم حفظ ${d.updatedCount} تعديل يدوي.`);
+        setMsg(`تم حفظ ${d.updatedCount} تعديل يدوي ومزامنة الأسعار مع Joe Store.`);
         await refreshSessionAndData(true);
+      } else {
+        setMsg(d.error || "حدث خطأ");
       }
     } finally {
       setBusy(false);
@@ -160,13 +163,18 @@ export default function BatchPricingPage() {
               </label>
             </div>
             <button
-              disabled={busy}
+              disabled={busy || !canEditPrices}
               onClick={() => void applyFormula()}
               className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold disabled:opacity-50"
             >
               تطبيق وحساب الأسعار ({filtered.length} صنف)
             </button>
           </div>
+          {!canEditPrices && (
+            <div className="bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2 rounded-xl font-bold">
+              مقفل: تعديل أسعار المنتجات مخصص للأدمن افتراضياً (يمكن فتح صلاحية «تعديل سعر البيع للمنتجات» من الإعدادات).
+            </div>
+          )}
           {msg && (
             <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-2 rounded-xl font-bold flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4" />
@@ -220,33 +228,36 @@ export default function BatchPricingPage() {
                         <input
                           type="number"
                           step="any"
+                          disabled={!canEditPrices}
                           value={ed.defaultSellPrice ?? it.defaultSellPrice}
                           onChange={(e) =>
                             setManualEdits((p) => ({ ...p, [it.id]: { ...p[it.id], defaultSellPrice: Number(e.target.value) } }))
                           }
-                          className="w-24 rounded-lg border border-slate-300 px-2 py-1 font-bold text-center"
+                          className="w-24 rounded-lg border border-slate-300 px-2 py-1 font-bold text-center disabled:bg-slate-100"
                         />
                       </td>
                       <td className="p-1.5">
                         <input
                           type="number"
                           step="any"
+                          disabled={!canEditPrices}
                           value={ed.minSellPrice ?? it.minSellPrice}
                           onChange={(e) =>
                             setManualEdits((p) => ({ ...p, [it.id]: { ...p[it.id], minSellPrice: Number(e.target.value) } }))
                           }
-                          className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-center"
+                          className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-center disabled:bg-slate-100"
                         />
                       </td>
                       <td className="p-1.5">
                         <input
                           type="number"
                           step="any"
+                          disabled={!canEditPrices}
                           value={ed.defaultDiscountPct ?? it.defaultDiscountPct}
                           onChange={(e) =>
                             setManualEdits((p) => ({ ...p, [it.id]: { ...p[it.id], defaultDiscountPct: Number(e.target.value) } }))
                           }
-                          className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-center"
+                          className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-center disabled:bg-slate-100"
                         />
                       </td>
                     </tr>

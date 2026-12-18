@@ -17,6 +17,7 @@ import {
 import { bumpCatalogEpoch, getAuthContext } from "@/lib/auth";
 import {
   canAccessPage,
+  canEditAnyItemField,
   canPerformAction,
   canViewCosts,
   forbiddenResponse,
@@ -24,7 +25,8 @@ import {
   stripRestrictedColumns,
   unauthorizedResponse,
 } from "@/lib/rbac";
-import { enqueueItemsSync } from "@/lib/joe-store-sync";
+import { createJoeStoreProductForItem, enqueueItemsSync } from "@/lib/joe-store-sync";
+import { applyItemFieldEdits, ItemPermissionError } from "@/lib/item-edits";
 
 export async function GET(req: NextRequest) {
   const ctx = await getAuthContext();
@@ -35,10 +37,11 @@ export async function GET(req: NextRequest) {
 
   const categoryId = req.nextUrl.searchParams.get("categoryId");
   const warehouseId = req.nextUrl.searchParams.get("warehouseId");
+  const includeInactive = req.nextUrl.searchParams.get("includeInactive") === "1";
   const q = (req.nextUrl.searchParams.get("q") || "").trim().toLowerCase();
 
   const [itemRows, priceRows, stockRows, catRows, unitRows] = await Promise.all([
-    db.select().from(items).where(eq(items.isActive, true)),
+    includeInactive ? db.select().from(items) : db.select().from(items).where(eq(items.isActive, true)),
     db.select().from(itemPrices),
     db.select().from(warehouseStock),
     db.select().from(categories),
@@ -159,19 +162,26 @@ export async function POST(req: NextRequest) {
   const minSellPrice = Math.max(0, Number(body.minSellPrice ?? 0));
   const defaultDiscountPct = Math.max(0, Math.min(100, Number(body.defaultDiscountPct ?? 0)));
   const openingDate = body.openingDate ? new Date(body.openingDate) : new Date("2026-01-01T00:00:00.000Z");
+  const finalBarcode = body.barcode ? String(body.barcode).trim() : `200${Math.floor(100000000 + Math.random() * 899999999)}`;
+  const finalCode = body.code ? String(body.code).trim() : "";
+  const joeStoreProductId = body.joeStoreProductId
+    ? String(body.joeStoreProductId)
+    : body.publishToJoeStore
+      ? `prod-erp-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`
+      : null;
 
   await db.transaction(async (tx) => {
     await tx.insert(items).values({
       id: itemId,
-      code: body.code ? String(body.code).trim() : null,
-      barcode: body.barcode ? String(body.barcode).trim() : `200${Math.floor(100000000 + Math.random() * 899999999)}`,
+      code: finalCode || null,
+      barcode: finalBarcode,
       nameAr,
       nameEn: String(body.nameEn || "").trim(),
       categoryId,
       unitId,
       brand: String(body.brand || "").trim(),
       specsText: String(body.specsText || "").trim(),
-      joeStoreProductId: body.joeStoreProductId || null,
+      joeStoreProductId,
       openingQty: String(openingQty),
       openingCost: String(openingCost),
       openingDate,
@@ -255,16 +265,33 @@ export async function POST(req: NextRequest) {
     });
   });
 
-  await bumpCatalogEpoch();
-  await enqueueItemsSync([itemId], "item_create");
+  if (body.publishToJoeStore && joeStoreProductId) {
+    const catKey = (categoryId || "accessories").replace(/^cat-/, "");
+    await createJoeStoreProductForItem({
+      joeProductId: joeStoreProductId,
+      nameAr,
+      nameEn: String(body.nameEn || "").trim(),
+      categoryKey: catKey || "accessories",
+      brand: String(body.brand || "").trim(),
+      sellPrice: defaultSellPrice,
+      costPrice: openingCost,
+      stockQty: openingQty,
+      barcode: finalBarcode,
+      code: finalCode,
+      isActive: true,
+    }).catch(() => {});
+  }
 
-  return NextResponse.json({ ok: true, id: itemId });
+  await bumpCatalogEpoch();
+  await enqueueItemsSync([itemId], "item_create", { syncPrice: true, syncName: true, syncBarcode: true });
+
+  return NextResponse.json({ ok: true, id: itemId, joeStoreProductId });
 }
 
 export async function PATCH(req: NextRequest) {
   const ctx = await getAuthContext();
   if (!ctx) return unauthorizedResponse();
-  if (!canPerformAction(ctx, "items.edit")) return forbiddenResponse();
+  if (!canEditAnyItemField(ctx)) return forbiddenResponse();
 
   const body = await req.json();
   const id = String(body.id || "");
@@ -274,100 +301,40 @@ export async function PATCH(req: NextRequest) {
   const existing = existingRows[0];
   if (!existing) return NextResponse.json({ error: "الصنف غير موجود" }, { status: 404 });
 
-  const updates: Record<string, unknown> = { updatedAt: new Date() };
-  if (body.nameAr !== undefined) updates.nameAr = String(body.nameAr).trim();
-  if (body.nameEn !== undefined) updates.nameEn = String(body.nameEn).trim();
-  if (body.code !== undefined) updates.code = body.code ? String(body.code).trim() : null;
-  if (body.barcode !== undefined) updates.barcode = body.barcode ? String(body.barcode).trim() : null;
-  if (body.categoryId !== undefined) updates.categoryId = body.categoryId || null;
-  if (body.unitId !== undefined) updates.unitId = body.unitId || null;
-  if (body.brand !== undefined) updates.brand = String(body.brand || "");
-  if (body.specsText !== undefined) updates.specsText = String(body.specsText || "");
-  if (body.reorderPoint !== undefined) updates.reorderPoint = String(Math.max(0, Number(body.reorderPoint)));
-  if (body.minSellPrice !== undefined) updates.minSellPrice = String(Math.max(0, Number(body.minSellPrice)));
-  if (body.defaultDiscountPct !== undefined) {
-    updates.defaultDiscountPct = String(Math.max(0, Math.min(100, Number(body.defaultDiscountPct))));
-  }
+  try {
+    const res = await db.transaction(async (tx) => {
+      return applyItemFieldEdits(tx, ctx, existing, body, "تعديل مباشر من كارت الصنف");
+    });
 
-  const newSellPrice = body.defaultSellPrice !== undefined ? Math.max(0, Number(body.defaultSellPrice)) : Number(existing.defaultSellPrice);
-  if (body.defaultSellPrice !== undefined) {
-    updates.defaultSellPrice = String(newSellPrice);
-  }
-
-  // Handle opening qty modification warning/protection (Video 3)
-  let openingDelta = 0;
-  if (body.openingQty !== undefined && Number(body.openingQty) !== Number(existing.openingQty)) {
-    const movCount = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(stockLedger)
-      .where(and(eq(stockLedger.itemId, id), ne(stockLedger.movementType, "opening")));
-
-    if ((movCount[0]?.count ?? 0) > 0 && !body.forceOpeningEdit) {
+    if (res.requiresForce) {
       return NextResponse.json(
         {
-          error: "توجد حركات بيع/شراء سابقة على هذا الصنف؛ تعديل الكمية الافتتاحية قد يغير الرصيد التراكمي. استخدم التسوية أو الجرد أو أكد التعديل.",
+          error: "توجد حركات بيع/شراء سابقة على هذا الصنف؛ تعديل الكمية الافتتاحية قد يغير الرصيد التراكمي. استخدم تعديل الكمية الحالية أو أكد التعديل.",
           requiresForce: true,
         },
         { status: 409 }
       );
     }
-    openingDelta = Number(body.openingQty) - Number(existing.openingQty);
-    updates.openingQty = String(Math.max(0, Number(body.openingQty)));
-  }
 
-  await db.transaction(async (tx) => {
-    await tx.update(items).set(updates).where(eq(items.id, id));
-
-    if (newSellPrice !== Number(existing.defaultSellPrice)) {
-      await tx.insert(itemPriceHistory).values({
-        id: `ph-${crypto.randomUUID().slice(0, 14)}`,
-        itemId: id,
-        fieldChanged: "sell_price",
-        oldValue: existing.defaultSellPrice,
-        newValue: String(newSellPrice),
-        reason: "تعديل يدوي من كارت الصنف",
-        changedBy: ctx.effectiveUser.id,
+    if (res.changed) {
+      await bumpCatalogEpoch();
+      await enqueueItemsSync([id], "item_edit", {
+        syncPrice: res.syncPrice,
+        syncName: res.syncName,
+        syncBarcode: res.syncBarcode,
       });
     }
 
-    if (body.tierPrices && typeof body.tierPrices === "object") {
-      for (const [tierId, price] of Object.entries(body.tierPrices as Record<string, number>)) {
-        await tx
-          .insert(itemPrices)
-          .values({
-            id: `ip-${id}-${tierId}`.slice(0, 95),
-            itemId: id,
-            tierId,
-            price: String(Math.max(0, Number(price || 0))),
-          })
-          .onConflictDoUpdate({
-            target: [itemPrices.itemId, itemPrices.tierId],
-            set: { price: String(Math.max(0, Number(price || 0))) },
-          });
-      }
+    return NextResponse.json({ ok: true, ...res });
+  } catch (err) {
+    if (err instanceof ItemPermissionError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
     }
-
-    if (openingDelta !== 0) {
-      const whId = String(body.warehouseId || "wh-main");
-      const wsRows = await tx
-        .select()
-        .from(warehouseStock)
-        .where(and(eq(warehouseStock.warehouseId, whId), eq(warehouseStock.itemId, id)))
-        .limit(1);
-      if (wsRows[0]) {
-        const nextQty = Math.max(0, Number(wsRows[0].quantity) + openingDelta);
-        await tx
-          .update(warehouseStock)
-          .set({ quantity: String(nextQty), updatedAt: new Date() })
-          .where(eq(warehouseStock.id, wsRows[0].id));
-      }
-    }
-  });
-
-  await bumpCatalogEpoch();
-  await enqueueItemsSync([id], "item_edit");
-
-  return NextResponse.json({ ok: true });
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "فشل تحديث الصنف" },
+      { status: 400 }
+    );
+  }
 }
 
 export async function DELETE(req: NextRequest) {

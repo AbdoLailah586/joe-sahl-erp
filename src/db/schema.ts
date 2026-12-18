@@ -697,6 +697,10 @@ export const storeSyncOutbox = pgTable(
     newStock: integer("new_stock").notNull(),
     newIsActive: boolean("new_is_active").notNull(),
     newPrice: numeric("new_price", { precision: 14, scale: 2 }),
+    newNameAr: varchar("new_name_ar", { length: 240 }),
+    newNameEn: varchar("new_name_en", { length: 240 }),
+    newBarcode: varchar("new_barcode", { length: 80 }),
+    newCode: varchar("new_code", { length: 80 }),
     triggerSource: varchar("trigger_source", { length: 32 }).notNull().default("pos"),
     status: varchar("status", { length: 20 }).notNull().default("pending"), // pending | synced | failed
     attempts: integer("attempts").notNull().default(0),

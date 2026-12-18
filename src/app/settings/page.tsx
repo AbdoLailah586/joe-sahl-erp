@@ -322,6 +322,10 @@ export default function SettingsPage() {
                   <input type="checkbox" checked={Boolean(biz.joeStoreHideWhenZero)} onChange={(e) => setBiz({ ...biz, joeStoreHideWhenZero: e.target.checked })} />
                   <span>تعطيل المنتج تلقائياً على الموقع (is_active=false) عند نفاد الكمية</span>
                 </label>
+                <label className="flex items-center gap-2 font-bold">
+                  <input type="checkbox" checked={Boolean(biz.joeStoreSyncPrices)} onChange={(e) => setBiz({ ...biz, joeStoreSyncPrices: e.target.checked })} />
+                  <span>مزامنة جميع أسعار البيع تلقائياً مع Joe Store عند أي تعديل سعر</span>
+                </label>
                 <div className="flex items-center gap-2">
                   <span className="font-bold">هامش الأمان للمحل (Safety Buffer):</span>
                   <input type="number" min="0" value={Number(biz.joeStoreSafetyBuffer || 0)} onChange={(e) => setBiz({ ...biz, joeStoreSafetyBuffer: Number(e.target.value) })} className="w-20 rounded-lg border px-2 py-1 text-center font-bold" />

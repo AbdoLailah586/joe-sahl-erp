@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
       db.select().from(warehouses).where(eq(warehouses.isActive, true)),
       db.select().from(treasuries).where(eq(treasuries.isActive, true)),
       db.select().from(priceTiers).where(eq(priceTiers.isActive, true)),
-      db.select().from(items).where(eq(items.isActive, true)),
+      db.select().from(items),
       db.select().from(itemPrices),
       db.select().from(warehouseStock),
       db.select().from(accounts).where(eq(accounts.isActive, true)),

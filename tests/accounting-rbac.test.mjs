@@ -19,7 +19,9 @@ import {
   stripRestrictedColumns,
   isWarehouseAllowed,
   isTreasuryAllowed,
+  canEditAnyItemField,
 } from "../src/lib/rbac.ts";
+import { ROLE_PRESETS } from "../src/lib/constants.ts";
 
 test("Weighted Average Cost (Video 13) computes accurately and ignores non-positive additions", () => {
   const initial = computeWeightedAvgCost({
@@ -191,4 +193,38 @@ test("5-Layer Micro-RBAC enforces admin bypass, column stripping, tab filtering,
   assert.equal("weightedAvgCost" in stripped[0], false);
   assert.equal("lastPurchasePrice" in stripped[0], false);
   assert.equal("expectedProfit" in stripped[0], false);
+});
+
+test("Granular item edit permissions (price, name, quantity, barcode) are Admin-only by default and toggleable", () => {
+  const adminPreset = ROLE_PRESETS.full_admin.actionPermissions;
+  assert.equal(adminPreset["items.edit_price"], true);
+  assert.equal(adminPreset["items.edit_name"], true);
+  assert.equal(adminPreset["items.edit_quantity"], true);
+  assert.equal(adminPreset["items.edit_barcode"], true);
+
+  for (const roleKey of ["cashier", "salesman_scan", "accountant", "warehouse"]) {
+    const p = ROLE_PRESETS[roleKey].actionPermissions;
+    assert.equal(Boolean(p["items.edit_price"]), false, roleKey);
+    assert.equal(Boolean(p["items.edit_name"]), false, roleKey);
+    assert.equal(Boolean(p["items.edit_quantity"]), false, roleKey);
+    assert.equal(Boolean(p["items.edit_barcode"]), false, roleKey);
+  }
+
+  const priceOnlyUser = {
+    realUser: { id: "u3", username: "priceman", isFullAdmin: false },
+    effectiveUser: { id: "u3", username: "priceman", isFullAdmin: false },
+    impersonatedFrom: null,
+    permissions: {
+      allowedPages: ["items"],
+      allowedTabs: {},
+      actionPermissions: { "items.edit": false, "items.edit_price": true },
+      columnRules: {},
+      dataScope: { warehouse_ids: "all", treasury_ids: "all" },
+    },
+  };
+  assert.equal(canEditAnyItemField(priceOnlyUser), true);
+  assert.equal(canPerformAction(priceOnlyUser, "items.edit_price"), true);
+  assert.equal(canPerformAction(priceOnlyUser, "items.edit_name"), false);
+  assert.equal(canPerformAction(priceOnlyUser, "items.edit_quantity"), false);
+  assert.equal(canPerformAction(priceOnlyUser, "items.edit_barcode"), false);
 });

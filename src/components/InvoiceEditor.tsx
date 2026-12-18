@@ -198,12 +198,13 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
     );
   }
 
-  // Instant 0ms search across cached items
+  // Instant 0ms search across cached active items
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
     return items
       .filter((i) => {
+        if (!i.isActive) return false;
         const hay = `${i.itemNumber} ${i.code || ""} ${i.barcode || ""} ${i.nameAr} ${i.nameEn}`.toLowerCase();
         return hay.includes(q);
       })
