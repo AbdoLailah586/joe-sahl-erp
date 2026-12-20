@@ -37,6 +37,8 @@ interface UserRow {
 export default function SettingsPage() {
   const {
     effectiveUser,
+    sahlConfig,
+    updateSahlConfig,
     canTab,
     canAction,
     impersonateUser,
@@ -45,6 +47,13 @@ export default function SettingsPage() {
   } = useErp();
 
   const [tab, setTab] = useState<"user_prefs" | "business" | "flags" | "rbac">("user_prefs");
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t === "business" || t === "user_prefs" || t === "flags" || t === "rbac") {
+      setTab(t);
+    }
+  }, []);
 
   // User Prefs (Video 23)
   const [userSettings, setUserSettings] = useState<UserSettingsJson>({
@@ -320,6 +329,95 @@ export default function SettingsPage() {
             <button type="submit" className="sahl-btn-yellow px-5 py-2 flex items-center gap-1.5">
               <Save className="w-4 h-4" /> حفظ إعدادات المستخدم
             </button>
+
+            {/* Real Sahl Extra Options (CustomersInqueryForm, TouchPanel, Voucher Behavior, Print Shortcuts) */}
+            <div className="border-t pt-4 mt-2 space-y-3">
+              <h4 className="font-black text-sm text-[#00A8E8]">خيارات العرض والسلوك (إعداد سهل المتقدم)</h4>
+              <div className="bg-[#F9FAFB] border border-[#D4D8DF] p-3 space-y-2">
+                <div className="font-bold text-slate-800">حقول نافذة «استعلام عن صنف»:</div>
+                <div className="flex flex-wrap gap-3">
+                  {(
+                    [
+                      ["showQty", "الكمية المتاحة"],
+                      ["showPrice1", "السعر 1"],
+                      ["showPrice2", "السعر 2"],
+                      ["showPrice3", "السعر 3"],
+                      ["showPrice4", "السعر 4"],
+                    ] as const
+                  ).map(([k, l]) => (
+                    <label key={k} className="flex items-center gap-1.5 font-bold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={sahlConfig.inquiryFields[k]}
+                        onChange={(e) =>
+                          void updateSahlConfig({
+                            inquiryFields: { ...sahlConfig.inquiryFields, [k]: e.target.checked },
+                          })
+                        }
+                      />
+                      <span>{l}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="bg-[#F9FAFB] border border-[#D4D8DF] p-3 space-y-1.5">
+                <label className="flex items-center gap-2 font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={sahlConfig.voucherNewAfterSave}
+                    onChange={(e) => void updateSahlConfig({ voucherNewAfterSave: e.target.checked })}
+                  />
+                  <span>فتح سند جديد تلقائياً بعد حفظ القبض أو الصرف</span>
+                </label>
+                <label className="flex items-center gap-2 font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={sahlConfig.voucherCloseAfterSave}
+                    onChange={(e) => void updateSahlConfig({ voucherCloseAfterSave: e.target.checked })}
+                  />
+                  <span>إغلاق شاشة السند بعد الحفظ</span>
+                </label>
+                <label className="flex items-center gap-2 font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={sahlConfig.showItemMoreInfoInSearch}
+                    onChange={(e) => void updateSahlConfig({ showItemMoreInfoInSearch: e.target.checked })}
+                  />
+                  <span>إظهار تفاصيل إضافية للصنف في نتائج البحث</span>
+                </label>
+                <label className="flex items-center gap-2 font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={sahlConfig.eInvoiceEnabled}
+                    onChange={(e) => void updateSahlConfig({ eInvoiceEnabled: e.target.checked })}
+                  />
+                  <span>تفعيل خيار «إرسال الفواتير الإلكترونية» في قائمة الفواتير</span>
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent("sahl-open-modal", { detail: "print_options" }))}
+                  className="sahl-tile px-3 py-1.5"
+                >
+                  خيارات الطباعة
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent("sahl-open-modal", { detail: "template_designer" }))}
+                  className="sahl-tile px-3 py-1.5"
+                >
+                  تصميم نماذج الطباعة
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent("sahl-open-modal", { detail: "barcode_setup" }))}
+                  className="sahl-tile px-3 py-1.5"
+                >
+                  إعداد الباركود
+                </button>
+              </div>
+            </div>
           </form>
         )}
 

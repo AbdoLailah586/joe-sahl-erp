@@ -126,6 +126,7 @@ export const appSettings = pgTable("app_settings", {
   joeStoreSafetyBuffer: integer("joe_store_safety_buffer").notNull().default(0),
   joeStoreSyncPrices: boolean("joe_store_sync_prices").notNull().default(false),
   autoBackupEnabled: boolean("auto_backup_enabled").notNull().default(true),
+  sahlConfig: jsonb("sahl_config").$type<Record<string, unknown>>().notNull().default({}),
   catalogEpoch: integer("catalog_epoch").notNull().default(1),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

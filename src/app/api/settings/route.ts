@@ -15,6 +15,7 @@ import {
 } from "@/db/schema";
 import { bumpCatalogEpoch, getAuthContext } from "@/lib/auth";
 import { canPerformAction, forbiddenResponse, unauthorizedResponse } from "@/lib/rbac";
+import { mergeSahlConfig, type SahlDesktopConfig } from "@/lib/sahl-config";
 
 export async function GET() {
   const ctx = await getAuthContext();
@@ -31,8 +32,16 @@ export async function GET() {
     db.select().from(expenseCategories),
   ]);
 
+  const rawSettings = settingsRows[0] || null;
+  const mergedSettings = rawSettings
+    ? {
+        ...rawSettings,
+        sahlConfig: mergeSahlConfig(rawSettings.sahlConfig as Partial<SahlDesktopConfig>),
+      }
+    : null;
+
   return NextResponse.json({
-    settings: settingsRows[0] || null,
+    settings: mergedSettings,
     featureFlags: flags,
     warehouses: whs,
     treasuries: trs,
@@ -51,6 +60,25 @@ export async function PATCH(req: NextRequest) {
   }
 
   const body = await req.json();
+
+  if (body.sahlConfig) {
+    const existingRows = await db.select({ sahlConfig: appSettings.sahlConfig }).from(appSettings).where(eq(appSettings.id, "main")).limit(1);
+    const currentCfg = mergeSahlConfig(existingRows[0]?.sahlConfig as Partial<SahlDesktopConfig>);
+    const patch = body.sahlConfig as Partial<SahlDesktopConfig>;
+    const nextCfg = mergeSahlConfig({
+      ...currentCfg,
+      ...patch,
+      printOptions: { ...currentCfg.printOptions, ...(patch.printOptions || {}) },
+      barcodeConfig: { ...currentCfg.barcodeConfig, ...(patch.barcodeConfig || {}) },
+      templateDefaults: { ...currentCfg.templateDefaults, ...(patch.templateDefaults || {}) },
+      touchPanel: { ...currentCfg.touchPanel, ...(patch.touchPanel || {}) },
+      inquiryFields: { ...currentCfg.inquiryFields, ...(patch.inquiryFields || {}) },
+    });
+    await db
+      .update(appSettings)
+      .set({ sahlConfig: nextCfg as unknown as Record<string, unknown>, updatedAt: new Date() })
+      .where(eq(appSettings.id, "main"));
+  }
 
   if (body.appSettings) {
     const s = body.appSettings;

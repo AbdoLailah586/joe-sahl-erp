@@ -5,10 +5,11 @@ import { AppShell } from "@/components/AppShell";
 import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
 import { ViewCustomizerBar, type ActiveViewConfig } from "@/components/ViewCustomizerBar";
+import { triggerSahlPrint } from "@/lib/sahl-print";
+import type { SahlDocTemplateKind } from "@/lib/sahl-config";
 import { Trash2, Search, Printer, Share2, Edit3, SlidersHorizontal, X } from "lucide-react";
 
 type DocTab =
-  | "all"
   | "sale"
   | "sale_return"
   | "quote"
@@ -17,15 +18,26 @@ type DocTab =
   | "voucher_receipt"
   | "voucher_payment"
   | "stocktakes"
+  | "transfers"
   | "adjustments";
 
 export default function InvoicesCenterPage() {
-  const { bootstrap, appSettings, canAction, hiddenCols, fmtCurrency, fmtQty, fmtDateTime } = useErp();
+  const { bootstrap, appSettings, sahlConfig, canAction, hiddenCols, fmtCurrency, fmtQty, fmtDateTime } = useErp();
   const warehouses = bootstrap?.warehouses || [];
   const treasuries = bootstrap?.treasuries || [];
   const accounts = bootstrap?.accounts || [];
 
   const [docTab, setDocTab] = useState<DocTab>("sale");
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const t = new URLSearchParams(window.location.search).get("tab") as DocTab | null;
+    if (
+      t &&
+      ["sale", "sale_return", "quote", "purchase", "purchase_return", "voucher_receipt", "voucher_payment", "stocktakes", "transfers", "adjustments"].includes(t)
+    ) {
+      setDocTab(t);
+    }
+  }, []);
   const [searchModeTab, setSearchModeTab] = useState<"general" | "advanced">("general");
   const [displayMode, setDisplayMode] = useState<"invoices" | "items">("invoices");
   const [datePreset, setDatePreset] = useState<"all" | "today" | "week" | "month">("all");
@@ -86,11 +98,11 @@ export default function InvoicesCenterPage() {
           }
           return;
         }
-        if (docTab === "stocktakes" || docTab === "adjustments") {
+        if (docTab === "stocktakes" || docTab === "transfers" || docTab === "adjustments") {
           const res = await fetch("/api/stocktake", { cache: "no-store" });
           if (res.ok) {
             const d = await res.json();
-            const list = docTab === "stocktakes" ? d.stocktakes || [] : d.adjustments || [];
+            const list = docTab === "stocktakes" ? d.stocktakes || [] : docTab === "transfers" ? d.transfers || [] : d.adjustments || [];
             setRows(list);
             setSelectedInv(list[0] || null);
           }
@@ -135,7 +147,6 @@ export default function InvoicesCenterPage() {
   }
 
   const isInvoiceTab =
-    docTab === "all" ||
     docTab === "sale" ||
     docTab === "sale_return" ||
     docTab === "quote" ||
@@ -151,8 +162,8 @@ export default function InvoicesCenterPage() {
     { key: "voucher_receipt", label: "قبض" },
     { key: "voucher_payment", label: "صرف" },
     { key: "stocktakes", label: "جرد مخزن" },
+    { key: "transfers", label: "تحويل لمخزن" },
     { key: "adjustments", label: "تسوية مخزن" },
-    { key: "all", label: "الكل" },
   ];
 
   const totalSum = rows.reduce((s, r) => s + Number(r.total ?? r.amount ?? r.lineFinal ?? 0), 0);
@@ -376,23 +387,23 @@ export default function InvoicesCenterPage() {
                     ))}
                   </tbody>
                 </table>
-              ) : docTab === "stocktakes" || docTab === "adjustments" ? (
+              ) : docTab === "stocktakes" || docTab === "transfers" || docTab === "adjustments" ? (
                 <table className="sahl-grid">
                   <thead className="sticky top-0 z-10">
                     <tr>
                       <th>المعرف</th>
                       <th>التاريخ</th>
-                      <th>التفاصيل / الملاحظات</th>
-                      <th>التكلفة / الفرق</th>
+                      <th>التفاصيل / الصنف</th>
+                      <th>الكمية / الفرق</th>
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map((st) => (
                       <tr key={String(st.id)} className="h-7">
                         <td className="font-mono">{String(st.id).slice(0, 12)}</td>
-                        <td>{fmtDateTime(String(st.stocktakeDate || st.adjustmentDate || st.createdAt))}</td>
-                        <td>{String(st.notes || st.reason || "—")}</td>
-                        <td className="font-bold">{String(st.qtyDelta ?? st.totalVarianceCost ?? "—")}</td>
+                        <td>{fmtDateTime(String(st.stocktakeDate || st.movementDate || st.adjustmentDate || st.createdAt))}</td>
+                        <td>{String(st.itemName || st.notes || st.reason || "—")}</td>
+                        <td className="font-bold">{String(st.quantity ?? st.qtyDelta ?? st.totalVarianceCost ?? "—")}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -574,7 +585,55 @@ export default function InvoicesCenterPage() {
               <button
                 type="button"
                 disabled={!selectedInv}
-                onClick={() => window.print()}
+                onClick={() => {
+                  if (!selectedInv) return;
+                  const kindMap: Record<DocTab, SahlDocTemplateKind> = {
+                    sale: "sale",
+                    sale_return: "sale_return",
+                    quote: "quote",
+                    purchase: "purchase",
+                    purchase_return: "purchase_return",
+                    voucher_receipt: "receipt",
+                    voucher_payment: "payment",
+                    stocktakes: "stocktake",
+                    transfers: "transfer",
+                    adjustments: "adjust",
+                  };
+                  const docLines = Array.isArray(selectedInv.lines)
+                    ? (selectedInv.lines as Array<Record<string, unknown>>).map((l) => ({
+                        name: String(l.itemName || l.itemId || ""),
+                        quantity: Number(l.quantity ?? l.countedQty ?? 1),
+                        unitPrice: Number(l.unitPrice ?? 0),
+                        discount: Number(l.itemDiscountAmount ?? 0),
+                        total: Number(l.lineFinal ?? 0),
+                      }))
+                    : [];
+                  triggerSahlPrint(
+                    {
+                      kind: kindMap[docTab],
+                      titleAr: folderTabs.find((f) => f.key === docTab)?.label || "مستند",
+                      docNumber: String(selectedInv.invoiceNumber ?? selectedInv.voucherNumber ?? String(selectedInv.id).slice(0, 8)),
+                      dateStr: fmtDateTime(String(selectedInv.invoiceDate || selectedInv.voucherDate || selectedInv.stocktakeDate || selectedInv.createdAt)),
+                      accountName: selectedInv.accountName ? String(selectedInv.accountName) : undefined,
+                      treasuryName: selectedInv.treasuryName ? String(selectedInv.treasuryName) : undefined,
+                      notes: selectedInv.notes ? String(selectedInv.notes) : undefined,
+                      lines: docLines,
+                      subtotal: selectedInv.subtotal != null ? Number(selectedInv.subtotal) : undefined,
+                      discountAmount: selectedInv.discountAmount != null ? Number(selectedInv.discountAmount) : undefined,
+                      extraChargeAmount: selectedInv.extraChargeAmount != null ? Number(selectedInv.extraChargeAmount) : undefined,
+                      total: Number(selectedInv.total ?? selectedInv.amount ?? 0),
+                    },
+                    {
+                      businessName: appSettings?.businessName || "like sahl",
+                      businessPhone: appSettings?.businessPhone,
+                      businessAddress: appSettings?.businessAddress,
+                      taxNumber: appSettings?.taxNumber,
+                      receiptFooter: appSettings?.receiptFooter,
+                      currencySymbol: appSettings?.currencySymbol,
+                    },
+                    sahlConfig
+                  );
+                }}
                 className="sahl-tile flex-1 py-2.5 px-2 flex items-center justify-center gap-1.5"
               >
                 <Printer className="w-4 h-4 text-[#19B250]" />

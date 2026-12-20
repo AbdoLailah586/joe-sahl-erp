@@ -17,7 +17,7 @@ type ReportTab =
   | "cashflow_cogs";
 
 export default function ReportsPage() {
-  const { bootstrap, canAction, canTab, fmtCurrency, fmtQty, fmtDate, fmtDateTime } = useErp();
+  const { bootstrap, appSettings, canAction, canTab, fmtCurrency, fmtQty, fmtDate, fmtDateTime } = useErp();
   const warehouses = bootstrap?.warehouses || [];
   const showCosts = canAction("items.view_cost");
 
@@ -85,7 +85,7 @@ export default function ReportsPage() {
   const batches = (data?.batches as Array<Record<string, unknown>>) || [];
   const maxChartVal = Math.max(1, ...monthlyCogs.map((m) => Math.max(m.loadedCogs, m.salesRevenue)));
 
-  const allDirectoryItems: { key: ReportTab; title: string; desc: string; visible: boolean; highlight?: boolean }[] = [
+  const allDirectoryItems: { key: ReportTab; title: string; desc: string; visible: boolean; highlight?: boolean; disabled?: boolean; extra?: boolean }[] = [
     {
       key: "daily",
       title: "تقرير الحركة اليومية",
@@ -110,6 +110,7 @@ export default function ReportsPage() {
       title: "تقرير الضريبة",
       desc: "يعرض صافى الضريبة المستحقة وتفاصيل ضريبة المخرجات والمدخلات خلال فترة",
       visible: true,
+      disabled: !appSettings?.taxEnabled,
     },
     {
       key: "pnl",
@@ -122,12 +123,14 @@ export default function ReportsPage() {
       title: "تقرير بضاعة المخزن",
       desc: "يعرض تقييم البضاعة المتاحة في المخازن بسعر متوسط الشراء أو آخر شراء، مع الربح المتوقع",
       visible: canTab("reports", "inventory_value"),
+      extra: true,
     },
     {
       key: "cashflow_cogs",
       title: "الكاش فلو ونقطة التعادل ومخطط COGS",
       desc: "تحليل دورة رأس المال، نقطة التعادل للدفعات، ومقارنة COGS المباشر والمحمّل بالمصاريف شهرياً",
       visible: showCosts && canTab("reports", "cashflow_cogs"),
+      extra: true,
     },
   ];
   const directoryItems = allDirectoryItems.filter((x) => x.visible);
@@ -155,34 +158,55 @@ export default function ReportsPage() {
 
         {/* SCREENSHOT 5 DIRECTORY VIEW */}
         {showDirectory ? (
-          <div className="bg-white border border-[#D4D8DF] rounded-[3px] p-3 divide-y divide-slate-100">
-            {directoryItems.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => {
-                  setTab(item.key);
-                  setShowDirectory(false);
-                }}
-                className="w-full py-3 px-2 flex items-center gap-4 text-right hover:bg-[#F5F8FA] transition group"
-              >
-                <div
-                  className={`w-16 h-14 rounded-[2px] border flex items-center justify-center shrink-0 transition ${
-                    item.highlight
-                      ? "bg-[#F3C832] border-[#DBB01E]"
-                      : "bg-[#EAECEF] border-[#D4D8DF] group-hover:bg-[#F3C832] group-hover:border-[#DBB01E]"
-                  }`}
+          <div className="bg-white border border-[#D4D8DF] rounded-[3px] p-3 space-y-2">
+            <div className="divide-y divide-slate-100">
+              {directoryItems.filter((x) => !x.extra).map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  disabled={item.disabled}
+                  onClick={() => {
+                    if (item.disabled) return;
+                    setTab(item.key);
+                    setShowDirectory(false);
+                  }}
+                  className={`w-full py-3 px-2 flex items-center gap-4 text-right transition group ${item.disabled ? "opacity-45 cursor-not-allowed" : "hover:bg-[#F5F8FA]"}`}
                 >
-                  <FileText className="w-7 h-7 text-slate-800" />
-                </div>
-                <div className="flex-1 min-w-0 space-y-1">
-                  <div className="text-base font-extrabold text-[#26A9E0] group-hover:underline">
-                    {item.title}
+                  <div
+                    className={`w-16 h-14 rounded-[2px] border flex items-center justify-center shrink-0 transition ${
+                      item.highlight
+                        ? "bg-[#F3C832] border-[#DBB01E]"
+                        : "bg-[#EAECEF] border-[#D4D8DF] group-hover:bg-[#F3C832] group-hover:border-[#DBB01E]"
+                    }`}
+                  >
+                    <FileText className="w-7 h-7 text-slate-800" />
                   </div>
-                  <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
-                </div>
-              </button>
-            ))}
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className={`text-base font-extrabold ${item.disabled ? "text-slate-400" : "text-[#26A9E0] group-hover:underline"}`}>
+                      {item.title}
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+            {directoryItems.some((x) => x.extra) && (
+              <div className="pt-2 border-t border-slate-200 flex flex-wrap gap-2">
+                {directoryItems.filter((x) => x.extra).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setTab(item.key);
+                      setShowDirectory(false);
+                    }}
+                    className="sahl-tile px-3 py-1.5 text-xs text-[#26A9E0]"
+                  >
+                    {item.title}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-3">

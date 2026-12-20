@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
+import { triggerSahlPrint } from "@/lib/sahl-print";
 import {
   Wallet,
   ArrowDownCircle,
@@ -21,7 +22,7 @@ import {
 } from "lucide-react";
 
 export default function TreasuryPage() {
-  const { bootstrap, canAction, canTab, fmtCurrency, fmtDateTime, fmtNum, beep, refreshSessionAndData } = useErp();
+  const { bootstrap, appSettings, sahlConfig, canAction, canTab, fmtCurrency, fmtDateTime, fmtNum, beep, refreshSessionAndData } = useErp();
   const accounts = bootstrap?.accounts || [];
   const treasuries = bootstrap?.treasuries || [];
   const items = bootstrap?.items || [];
@@ -78,16 +79,25 @@ export default function TreasuryPage() {
   const [trNotes, setTrNotes] = useState("تحويل نقدية بين الخزائن");
   const [trMsg, setTrMsg] = useState("");
 
-  // Breakdown Analytics Modal ("تحليل المصروفات" / "تحليل المقبوضات")
+  // Breakdown Analytics Modal ("تحليل المصروفات" / "تحليل المقبوضات") & Direction filter
   const [analysisModalKind, setAnalysisModalKind] = useState<"payment" | "receipt" | null>(null);
+  const [directionFilter, setDirectionFilter] = useState<"all" | "receipt" | "payment">("all");
+  const [dailyEntryOpen, setDailyEntryOpen] = useState(false);
+  const [dailyRows, setDailyRows] = useState<Array<{ type: "receipt" | "payment"; accountId: string; amount: number; notes: string }>>([
+    { type: "receipt", accountId: "", amount: 0, notes: "" },
+    { type: "payment", accountId: "", amount: 0, notes: "" },
+  ]);
+  const [dailySaving, setDailySaving] = useState(false);
 
-  // Sync URL params when navigated from Home Metro tiles or Accounts screen
+  // Sync URL params when navigated from Home Metro tiles, Top Menus, or Accounts screen
   useEffect(() => {
     if (typeof window === "undefined") return;
     const sp = new URLSearchParams(window.location.search);
     const vType = sp.get("voucherType");
     const newKind = sp.get("new");
     const viewKind = sp.get("view");
+    const filterKind = sp.get("filter");
+    const analysisKind = sp.get("analysis");
     const accId = sp.get("accountId");
     if (vType === "receipt" || vType === "payment") {
       setVoucherType(vType);
@@ -100,8 +110,17 @@ export default function TreasuryPage() {
       setVoucherModalOpen(true);
     } else if (viewKind === "transfer") {
       setTransferModalOpen(true);
+    } else if (viewKind === "daily_entry") {
+      setDailyEntryOpen(true);
     } else if (viewKind === "daily") {
       setTab("transactions");
+    }
+    if (filterKind === "receipt" || filterKind === "payment") {
+      setDirectionFilter(filterKind);
+      setTab("transactions");
+    }
+    if (analysisKind === "receipt" || analysisKind === "payment") {
+      setAnalysisModalKind(analysisKind);
     }
   }, []);
 
@@ -185,7 +204,11 @@ export default function TreasuryPage() {
     setVAmount(0);
     setNewCatName("");
     setVNotes("");
-    setVoucherModalOpen(false);
+    if (sahlConfig.voucherCloseAfterSave && !sahlConfig.voucherNewAfterSave) {
+      setVoucherModalOpen(false);
+    } else if (!sahlConfig.voucherNewAfterSave) {
+      setVoucherModalOpen(false);
+    }
     await refreshSessionAndData(true);
     await loadData();
   }
@@ -394,7 +417,38 @@ export default function TreasuryPage() {
                     <Share2 className="w-3.5 h-3.5 text-[#26A9E0]" />
                     <span>Excel</span>
                   </button>
-                  <button type="button" onClick={() => window.print()} className="sahl-tile px-3 py-1.5 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerSahlPrint(
+                        {
+                          kind: "daily_report",
+                          titleAr: "تقرير حركة الخزينة",
+                          docNumber: fromDate,
+                          dateStr: `${fromDate} - ${toDate}`,
+                          treasuryName: filterTreasury === "all" ? "كل الخزائن" : treasuries.find((t) => t.id === filterTreasury)?.name,
+                          lines: data.transactions
+                            .filter((tx) => directionFilter === "all" || (directionFilter === "receipt" ? Number(tx.amountIn) > 0 : Number(tx.amountOut) > 0))
+                            .map((tx) => ({
+                              code: String(tx.refNumber || "-"),
+                              name: `${refTypeLabel[String(tx.refType)] || String(tx.refType)} - ${String(tx.accountName || tx.notes || "")}`,
+                              quantity: 1,
+                              unitPrice: Number(tx.amountIn) > 0 ? Number(tx.amountIn) : -Number(tx.amountOut),
+                              total: Number(tx.balanceAfter),
+                            })),
+                          total: currentTreasuryBalance,
+                        },
+                        {
+                          businessName: appSettings?.businessName || "like sahl",
+                          businessPhone: appSettings?.businessPhone,
+                          businessAddress: appSettings?.businessAddress,
+                          currencySymbol: appSettings?.currencySymbol,
+                        },
+                        sahlConfig
+                      )
+                    }
+                    className="sahl-tile px-3 py-1.5 flex items-center gap-1.5"
+                  >
                     <Printer className="w-3.5 h-3.5" />
                     <span>طباعة</span>
                   </button>
@@ -405,6 +459,13 @@ export default function TreasuryPage() {
                 </div>
               </div>
             </div>
+
+            {directionFilter !== "all" && (
+              <div className="no-print bg-[#FFF8DF] border border-[#E5C547] px-3 py-1 flex items-center justify-between font-bold text-amber-950 rounded-[2px]">
+                <span>عرض {directionFilter === "receipt" ? "المقبوضات (الوارد) فقط" : "المصروفات (المنصرف) فقط"}</span>
+                <button type="button" onClick={() => setDirectionFilter("all")} className="sahl-tile px-2 py-0.5 text-[11px]">إظهار الكل</button>
+              </div>
+            )}
 
             {/* Sub-Tabs Directly Above Grid matching Screenshot 3 ("ملخص" / "حركات" Cyan / "مصاريف ثابتة") */}
             <div className="flex items-end gap-1 border-b border-[#C5CBD4] px-1">
@@ -479,7 +540,9 @@ export default function TreasuryPage() {
                       <td>كل الخزائن المحددة</td>
                       <td>الرصيد المرحل قبل بداية الفترة</td>
                     </tr>
-                    {data.transactions.map((tx) => {
+                    {data.transactions
+                      .filter((tx) => directionFilter === "all" || (directionFilter === "receipt" ? Number(tx.amountIn) > 0 : Number(tx.amountOut) > 0))
+                      .map((tx) => {
                       const id = String(tx.id);
                       const dt = new Date(String(tx.txDate));
                       const datePart = dt.toLocaleDateString("en-GB");
@@ -905,6 +968,103 @@ export default function TreasuryPage() {
             {trMsg && <p className="text-red-600 font-bold">{trMsg}</p>}
             <button type="submit" className="w-full py-2 sahl-btn-yellow">تنفيذ التحويل فوراً</button>
           </form>
+        </div>
+      )}
+
+      {/* BATCH DAILY TREASURY ENTRY ("إدخال حركة الخزينة اليومية") */}
+      {dailyEntryOpen && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[4px] border-2 border-[#1AB353] shadow-2xl max-w-3xl w-full p-4 space-y-3 text-xs">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-extrabold text-sm text-[#169F47]">إدخال حركة الخزينة اليومية (دفعة واحدة)</h3>
+              <button type="button" onClick={() => setDailyEntryOpen(false)}><X className="w-4 h-4" /></button>
+            </div>
+            <div className="space-y-1.5 max-h-[55vh] overflow-y-auto">
+              {dailyRows.map((row, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                  <select
+                    value={row.type}
+                    onChange={(e) => setDailyRows((p) => p.map((r, i) => (i === idx ? { ...r, type: e.target.value as "receipt" | "payment" } : r)))}
+                    className="col-span-2 sahl-input px-1.5 py-1.5 font-bold"
+                  >
+                    <option value="receipt">قبض (+)</option>
+                    <option value="payment">صرف (-)</option>
+                  </select>
+                  <select
+                    value={row.accountId}
+                    onChange={(e) => setDailyRows((p) => p.map((r, i) => (i === idx ? { ...r, accountId: e.target.value } : r)))}
+                    className="col-span-4 sahl-input px-1.5 py-1.5 font-bold"
+                  >
+                    <option value="">-- اختر الحساب --</option>
+                    {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  </select>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={row.amount}
+                    onChange={(e) => setDailyRows((p) => p.map((r, i) => (i === idx ? { ...r, amount: Number(e.target.value) } : r)))}
+                    placeholder="المبلغ"
+                    className="col-span-2 sahl-input px-2 py-1.5 font-black text-center"
+                  />
+                  <input
+                    type="text"
+                    value={row.notes}
+                    onChange={(e) => setDailyRows((p) => p.map((r, i) => (i === idx ? { ...r, notes: e.target.value } : r)))}
+                    placeholder="بيان / ملاحظة..."
+                    className="col-span-3 sahl-input px-2 py-1.5"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setDailyRows((p) => p.filter((_, i) => i !== idx))}
+                    className="col-span-1 sahl-tile py-1.5 text-red-700"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-between items-center border-t pt-2">
+              <button
+                type="button"
+                onClick={() => setDailyRows((p) => [...p, { type: "receipt", accountId: "", amount: 0, notes: "" }])}
+                className="sahl-tile px-3 py-1.5 font-bold"
+              >
+                + إضافة سطر حركة
+              </button>
+              <button
+                type="button"
+                disabled={dailySaving}
+                onClick={async () => {
+                  const valid = dailyRows.filter((r) => r.amount > 0 && r.accountId);
+                  if (!valid.length) return;
+                  setDailySaving(true);
+                  for (const r of valid) {
+                    await fetch("/api/treasury", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        voucherType: r.type,
+                        targetKind: "account",
+                        accountId: r.accountId,
+                        treasuryId: vTreasuryId,
+                        amount: r.amount,
+                        notes: r.notes || "حركة خزينة يومية",
+                      }),
+                    });
+                  }
+                  setDailySaving(false);
+                  setDailyEntryOpen(false);
+                  beep("save");
+                  await loadData();
+                  await refreshSessionAndData(true);
+                }}
+                className="sahl-btn-green px-6 py-1.5"
+              >
+                {dailySaving ? "جاري الحفظ..." : "حفظ كل الحركات"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

@@ -8,6 +8,8 @@ import { computeInvoiceTotals, round2 } from "@/lib/accounting";
 import { isOfflineNetworkError } from "@/lib/offline-queue";
 import { buildBarcodeSvgString } from "@/lib/barcode";
 import { formatCategoryLabel } from "@/lib/format";
+import { triggerSahlBarcodePrint, triggerSahlPrint } from "@/lib/sahl-print";
+import type { SahlDocTemplateKind } from "@/lib/sahl-config";
 import { ViewCustomizerBar, type ActiveViewConfig } from "@/components/ViewCustomizerBar";
 import {
   Search,
@@ -57,6 +59,8 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
   const {
     bootstrap,
     appSettings,
+    sahlConfig,
+    effectiveUser,
     isOffline,
     canAction,
     canTab,
@@ -83,7 +87,10 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
   const [instantAdd, setInstantAdd] = useState(() => isFlag("pos_instant_add"));
   const [duplicateLines, setDuplicateLines] = useState(() => isFlag("pos_duplicate_lines"));
   const [showRefField, setShowRefField] = useState(() => isFlag("pos_reference_no"));
-  const [autoPrint, setAutoPrint] = useState(false);
+  const [autoPrint, setAutoPrint] = useState(() => sahlConfig.printOptions.autoPrintOnSave);
+  useEffect(() => {
+    setAutoPrint(sahlConfig.printOptions.autoPrintOnSave);
+  }, [sahlConfig.printOptions.autoPrintOnSave]);
   const [autoInvoiceReturnModal, setAutoInvoiceReturnModal] = useState(
     () => (mode === "sale_return" ? isFlag("returns_auto_invoice_prompt") : false)
   );
@@ -501,7 +508,7 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
       });
       if (options?.printAfter || autoPrint) {
         setPrintMode("receipt");
-        setTimeout(() => window.print(), 120);
+        printInvoiceWithSahlEngine(localNo, snapLines, computed.total, paidAmt);
       }
       if (options?.resetAfter) resetForm();
       return true;
@@ -535,7 +542,7 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
       setStatusMsg({ type: "ok", text: `تم حفظ الفاتورة رقم #${d.invoiceNumber} بنجاح (${fmtCurrency(computed.total)})` });
       if (options?.printAfter || autoPrint) {
         setPrintMode("receipt");
-        setTimeout(() => window.print(), 120);
+        printInvoiceWithSahlEngine(d.invoiceNumber, snapLines, computed.total, paidAmt);
       }
       if (options?.resetAfter) resetForm();
       await refreshSessionAndData(true);
@@ -551,6 +558,93 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
     } finally {
       setSaving(false);
     }
+  }
+
+  function printInvoiceWithSahlEngine(docNumber: string | number, linesToPrint: CartLine[], totalToPrint: number, paidAmt?: number) {
+    const kindMap: Record<InvoiceScreenMode, SahlDocTemplateKind> = {
+      sale: "sale",
+      quote: "quote",
+      purchase: "purchase",
+      sale_return: "sale_return",
+      purchase_return: "purchase_return",
+    };
+    const acc = accounts.find((a) => a.id === accountId);
+    const wh = warehouses.find((w) => w.id === warehouseId);
+    const tr = treasuries.find((t) => t.id === treasuryId);
+    triggerSahlPrint(
+      {
+        kind: kindMap[mode],
+        titleAr: modeLabels[mode].title,
+        titleEn: mode.toUpperCase(),
+        docNumber,
+        dateStr: new Date().toLocaleString("en-GB"),
+        accountName: acc?.name,
+        accountPhone: acc?.phone,
+        previousBalance: acc ? Number(acc.currentBalance || 0) : null,
+        currentBalance:
+          acc && paymentMode !== "cash"
+            ? round2(Number(acc.currentBalance || 0) + (totalToPrint - Number(paidAmt || 0)))
+            : acc
+              ? Number(acc.currentBalance || 0)
+              : null,
+        paymentMode: paymentMode === "cash" ? "نقدي" : paymentMode === "credit" ? "آجل" : "جزئي",
+        warehouseName: wh?.name,
+        treasuryName: tr?.name,
+        cashierName: effectiveUser?.displayName || "",
+        referenceNo: referenceNo || undefined,
+        notes: notes || undefined,
+        lines: linesToPrint.map((l) => ({
+          code: l.item.code || String(l.item.itemNumber),
+          barcode: l.item.barcode || "",
+          name: l.item.nameAr,
+          unitName: l.item.unitName,
+          quantity: l.quantity,
+          unitPrice: l.unitPrice,
+          discount: l.itemDiscountType === "percent" ? round2((l.quantity * l.unitPrice * l.itemDiscountValue) / 100) : l.itemDiscountValue,
+          total: round2(l.quantity * l.unitPrice - (l.itemDiscountType === "percent" ? (l.quantity * l.unitPrice * l.itemDiscountValue) / 100 : l.itemDiscountValue)),
+        })),
+        subtotal: computed.subtotal,
+        discountAmount: computed.discountAmount + computed.roundingDiscount,
+        extraChargeName: extraChargeName || undefined,
+        extraChargeAmount: computed.extraChargeAmount,
+        taxAmount: computed.taxAmount,
+        total: totalToPrint,
+        paidAmount: paidAmt,
+        remainingAmount: paidAmt != null ? Math.max(0, round2(totalToPrint - paidAmt)) : undefined,
+      },
+      {
+        businessName: appSettings?.businessName || "like sahl",
+        businessPhone: appSettings?.businessPhone,
+        businessAddress: appSettings?.businessAddress,
+        taxNumber: appSettings?.taxNumber,
+        receiptFooter: appSettings?.receiptFooter,
+        currencySymbol: appSettings?.currencySymbol,
+        taxEnabled: appSettings?.taxEnabled,
+        defaultTaxRate: appSettings?.defaultTaxRate,
+      },
+      sahlConfig
+    );
+  }
+
+  function printCartBarcodesWithSahlEngine() {
+    if (cart.length === 0) return;
+    triggerSahlBarcodePrint(
+      cart.map((l) => ({
+        nameAr: l.item.nameAr,
+        barcode: l.item.barcode,
+        itemNumber: l.item.itemNumber,
+        defaultSellPrice: l.unitPrice,
+        tierPrices: l.item.tierPrices,
+        copies: Math.max(1, Math.round(l.quantity)),
+      })),
+      {
+        businessName: appSettings?.businessName || "like sahl",
+        currencySymbol: appSettings?.currencySymbol,
+        taxEnabled: appSettings?.taxEnabled,
+        defaultTaxRate: appSettings?.defaultTaxRate,
+      },
+      sahlConfig
+    );
   }
 
   function handleSaveClick(options?: { printAfter?: boolean; resetAfter?: boolean }) {
@@ -796,10 +890,10 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
         e.preventDefault();
         if (savedInvoiceResult || cart.length > 0) {
           setPrintMode("receipt");
-          if (!savedInvoiceResult && cart.length > 0) {
-            setSavedInvoiceResult({ id: "preview", invoiceNumber: "مسودة", total: computed.total, lines: [...cart] });
-          }
-          setTimeout(() => window.print(), 80);
+          const targetLines = savedInvoiceResult?.lines || cart;
+          const targetNo = savedInvoiceResult?.invoiceNumber || "مسودة";
+          const targetTot = savedInvoiceResult?.total ?? computed.total;
+          printInvoiceWithSahlEngine(targetNo, targetLines, targetTot);
         }
       } else if (e.key === "F5") {
         e.preventDefault();
@@ -1814,10 +1908,10 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
                 disabled={!savedInvoiceResult && cart.length === 0}
                 onClick={() => {
                   setPrintMode("receipt");
-                  if (!savedInvoiceResult && cart.length > 0) {
-                    setSavedInvoiceResult({ id: "preview", invoiceNumber: "مسودة", total: computed.total, lines: [...cart] });
-                  }
-                  setTimeout(() => window.print(), 80);
+                  const targetLines = savedInvoiceResult?.lines || cart;
+                  const targetNo = savedInvoiceResult?.invoiceNumber || "مسودة";
+                  const targetTot = savedInvoiceResult?.total ?? computed.total;
+                  printInvoiceWithSahlEngine(targetNo, targetLines, targetTot);
                 }}
                 className="sahl-tile px-3 py-1.5 text-xs flex items-center gap-1.5"
               >
@@ -1866,10 +1960,7 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
               <button
                 type="button"
                 disabled={cart.length === 0}
-                onClick={() => {
-                  setPrintMode("barcodes");
-                  setTimeout(() => window.print(), 100);
-                }}
+                onClick={() => printCartBarcodesWithSahlEngine()}
                 className="sahl-btn-yellow px-3 py-1.5 text-xs flex items-center gap-1"
               >
                 <span>طباعة الباركود</span>

@@ -19,7 +19,17 @@ export default function StocktakePage() {
   const warehouses = bootstrap?.warehouses || [];
   const showCosts = canAction("items.view_cost");
 
-  const [tab, setTab] = useState<"stocktake" | "transfer" | "adjustments" | "complaints">("stocktake");
+  const [tab, setTab] = useState<"stocktake" | "transfer" | "adjustments" | "complaints" | "ledger">("stocktake");
+  const [ledgerFrom, setLedgerFrom] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 30);
+    return d.toISOString().slice(0, 10);
+  });
+  const [ledgerTo, setLedgerTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [ledgerWh, setLedgerWh] = useState("all");
+  const [ledgerType, setLedgerType] = useState("all");
+  const [ledgerRows, setLedgerRows] = useState<Array<Record<string, unknown>>>([]);
+  const [ledgerSummary, setLedgerSummary] = useState({ totalIn: 0, totalOut: 0, net: 0, count: 0 });
   const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id || "wh-main");
   const [toWarehouseId, setToWarehouseId] = useState(warehouses[1]?.id || "");
   const [scanInput, setScanInput] = useState("");
@@ -37,6 +47,7 @@ export default function StocktakePage() {
       if (t === "transfer") setTab("transfer");
       else if (t === "adjust" || t === "adjustments") setTab("adjustments");
       else if (t === "complaints") setTab("complaints");
+      else if (t === "ledger") setTab("ledger");
     }
   }, []);
 
@@ -53,6 +64,26 @@ export default function StocktakePage() {
     damageComplaints: Array<Record<string, unknown>>;
     transfers?: Array<Record<string, unknown>>;
   }>({ stocktakes: [], adjustments: [], damageComplaints: [], transfers: [] });
+
+  const loadLedger = useCallback(async () => {
+    const qs = new URLSearchParams({
+      report: "warehouse_movement",
+      from: ledgerFrom,
+      to: ledgerTo,
+      warehouseId: ledgerWh,
+      movementType: ledgerType,
+    });
+    const res = await fetch(`/api/reports?${qs.toString()}`, { cache: "no-store" });
+    if (res.ok) {
+      const d = await res.json();
+      setLedgerRows(d.movements || []);
+      setLedgerSummary(d.summary || { totalIn: 0, totalOut: 0, net: 0, count: 0 });
+    }
+  }, [ledgerFrom, ledgerTo, ledgerWh, ledgerType]);
+
+  useEffect(() => {
+    if (tab === "ledger") void loadLedger();
+  }, [tab, loadLedger]);
 
   const loadHistory = useCallback(async () => {
     const res = await fetch("/api/stocktake", { cache: "no-store" });
@@ -237,7 +268,9 @@ export default function StocktakePage() {
                 ? "تحويل لمخزن | جديد"
                 : tab === "adjustments"
                   ? "تسوية مخزن | جديد"
-                  : "سجل الإهلاكات والشكاوى"
+                  : tab === "ledger"
+                    ? "تقرير حركة مخزن"
+                    : "سجل الإهلاكات والشكاوى"
           }
           onRefresh={() => void loadHistory()}
         />
@@ -284,6 +317,14 @@ export default function StocktakePage() {
               <span>سجل الإهلاكات والشكاوى بالباركود</span>
             </button>
           )}
+          <button
+            onClick={() => setTab("ledger")}
+            className={`px-4 py-1.5 rounded-[2px] border font-extrabold transition ${
+              tab === "ledger" ? "bg-[#003B66] border-[#002847] text-white" : "sahl-tile"
+            }`}
+          >
+            <span>حركة مخزن</span>
+          </button>
         </div>
 
         {msg && <div className="bg-[#E8FAEE] border border-[#8AD7A4] text-[#0E6D31] px-4 py-2 rounded-[2px] font-bold">{msg}</div>}
@@ -765,6 +806,86 @@ export default function StocktakePage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {tab === "ledger" && (
+          <div className="space-y-2.5 text-xs">
+            <div className="sahl-panel p-2.5 bg-white flex flex-wrap items-end gap-2">
+              <div>
+                <label className="block font-bold mb-1">من تاريخ</label>
+                <input type="date" value={ledgerFrom} onChange={(e) => setLedgerFrom(e.target.value)} className="sahl-input px-2.5 py-1.5" />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">إلى تاريخ</label>
+                <input type="date" value={ledgerTo} onChange={(e) => setLedgerTo(e.target.value)} className="sahl-input px-2.5 py-1.5" />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">المخزن</label>
+                <select value={ledgerWh} onChange={(e) => setLedgerWh(e.target.value)} className="sahl-input px-2.5 py-1.5 font-bold">
+                  <option value="all">كل المخازن</option>
+                  {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold mb-1">نوع الحركة</label>
+                <select value={ledgerType} onChange={(e) => setLedgerType(e.target.value)} className="sahl-input px-2.5 py-1.5 font-bold">
+                  <option value="all">الكل</option>
+                  <option value="opening">رصيد أول المدة</option>
+                  <option value="sale">بيع</option>
+                  <option value="sale_return">مرتجع بيع</option>
+                  <option value="purchase">شراء</option>
+                  <option value="purchase_return">مرتجع شراء</option>
+                  <option value="stocktake">جرد</option>
+                  <option value="transfer_in">تحويل وارد</option>
+                  <option value="transfer_out">تحويل صادر</option>
+                  <option value="adjustment">تسوية</option>
+                </select>
+              </div>
+              <button type="button" onClick={() => void loadLedger()} className="sahl-btn-yellow px-5 py-1.5">عرض الحركة</button>
+            </div>
+            <div className="sahl-panel overflow-x-auto max-h-[62vh] overflow-y-auto bg-white">
+              <table className="sahl-grid">
+                <thead className="sticky top-0">
+                  <tr>
+                    <th>التاريخ</th>
+                    <th>نوع الحركة</th>
+                    <th>الصنف</th>
+                    <th>المخزن</th>
+                    <th>وارد</th>
+                    <th>منصرف</th>
+                    <th>الرصيد بعد</th>
+                    <th>المستخدم</th>
+                    <th>ملاحظات</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ledgerRows.map((m) => (
+                    <tr key={String(m.id)}>
+                      <td className="whitespace-nowrap">{fmtDateTime(String(m.movementDate))}</td>
+                      <td className="font-bold">{String(m.movementType)}</td>
+                      <td className="font-bold">{String(m.itemName)}</td>
+                      <td>{String(m.warehouseName)}</td>
+                      <td className="text-[#169F47] font-extrabold">{Number(m.qtyIn) > 0 ? fmtQty(Number(m.qtyIn)) : "0"}</td>
+                      <td className="text-rose-700 font-extrabold">{Number(m.qtyOut) > 0 ? fmtQty(Number(m.qtyOut)) : "0"}</td>
+                      <td className="font-black">{fmtQty(Number(m.balanceAfter))}</td>
+                      <td>{String(m.userName)}</td>
+                      <td>{String(m.notes || "")}</td>
+                    </tr>
+                  ))}
+                  {ledgerRows.length === 0 && (
+                    <tr><td colSpan={9} className="p-6 text-center text-slate-400">لا توجد حركات مخزن في هذه الفترة.</td></tr>
+                  )}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td colSpan={4}>إجمالي ({ledgerSummary.count} حركة)</td>
+                    <td>{fmtQty(ledgerSummary.totalIn)}</td>
+                    <td>{fmtQty(ledgerSummary.totalOut)}</td>
+                    <td colSpan={3}>الصافي: {fmtQty(ledgerSummary.net)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
           </div>
         )}
       </div>

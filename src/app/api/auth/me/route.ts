@@ -9,6 +9,7 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { unauthorizedResponse } from "@/lib/rbac";
+import { mergeSahlConfig, type SahlDesktopConfig } from "@/lib/sahl-config";
 
 export async function GET() {
   const ctx = await getAuthContext();
@@ -31,12 +32,18 @@ export async function GET() {
 
   const activeUsersForSwitch = allUsersRows.filter((u) => u.isActive);
 
+  const rawSettings = settingsRows[0] || null;
   return NextResponse.json({
     effectiveUser: ctx.effectiveUser,
     realUser: ctx.realUser,
     isImpersonating: ctx.isImpersonating,
     permissions: ctx.permissions,
-    appSettings: settingsRows[0] || null,
+    appSettings: rawSettings
+      ? {
+          ...rawSettings,
+          sahlConfig: mergeSahlConfig(rawSettings.sahlConfig as Partial<SahlDesktopConfig>),
+        }
+      : null,
     featureFlags: flags,
     switchableUsers: activeUsersForSwitch,
   });

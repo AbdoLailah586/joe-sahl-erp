@@ -28,6 +28,9 @@ import {
 import { formatCurrency, formatDateOnly, formatDateTimeAr, formatNumber, formatQuantity } from "@/lib/format";
 import { playSound } from "@/lib/sound";
 import { SCREEN_COLUMNS_CATALOG } from "@/lib/constants";
+import { DEFAULT_SAHL_CONFIG, mergeSahlConfig, type SahlDesktopConfig } from "@/lib/sahl-config";
+
+const SAHL_LOCAL_CONFIG_KEY = "sahl_desktop_config_v1";
 
 export interface AppSettingsClient {
   businessName: string;
@@ -44,6 +47,7 @@ export interface AppSettingsClient {
   joeStoreSafetyBuffer: number;
   joeStoreSyncPrices: boolean;
   autoBackupEnabled: boolean;
+  sahlConfig?: Partial<SahlDesktopConfig>;
   catalogEpoch: number;
 }
 
@@ -62,6 +66,8 @@ interface ErpContextValue {
   isImpersonating: boolean;
   permissions: EffectivePermissions | null;
   appSettings: AppSettingsClient | null;
+  sahlConfig: SahlDesktopConfig;
+  updateSahlConfig: (patch: Partial<SahlDesktopConfig>, persistToServer?: boolean) => Promise<{ ok: boolean; error?: string }>;
   featureFlags: Record<string, boolean>;
   switchableUsers: SwitchableUser[];
   bootstrap: CachedBootstrapData | null;
@@ -107,6 +113,17 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
   const [isImpersonating, setIsImpersonating] = useState(false);
   const [permissions, setPermissions] = useState<EffectivePermissions | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettingsClient | null>(null);
+  const [localSahlConfig, setLocalSahlConfig] = useState<SahlDesktopConfig>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem(SAHL_LOCAL_CONFIG_KEY);
+        if (raw) return mergeSahlConfig(JSON.parse(raw) as Partial<SahlDesktopConfig>);
+      } catch {
+        // ignore
+      }
+    }
+    return DEFAULT_SAHL_CONFIG;
+  });
   const [featureFlags, setFeatureFlags] = useState<Record<string, boolean>>({});
   const [switchableUsers, setSwitchableUsers] = useState<SwitchableUser[]>([]);
   const [bootstrap, setBootstrap] = useState<CachedBootstrapData | null>(null);
@@ -463,6 +480,52 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
     [effectiveUser, permissions]
   );
 
+  const sahlConfig = React.useMemo(() => {
+    if (appSettings?.sahlConfig) {
+      return mergeSahlConfig(appSettings.sahlConfig);
+    }
+    return localSahlConfig;
+  }, [appSettings, localSahlConfig]);
+
+  const updateSahlConfig = useCallback(
+    async (patch: Partial<SahlDesktopConfig>, persistToServer = true): Promise<{ ok: boolean; error?: string }> => {
+      const next = mergeSahlConfig({
+        ...sahlConfig,
+        ...patch,
+        printOptions: { ...sahlConfig.printOptions, ...(patch.printOptions || {}) },
+        barcodeConfig: { ...sahlConfig.barcodeConfig, ...(patch.barcodeConfig || {}) },
+        templateDefaults: { ...sahlConfig.templateDefaults, ...(patch.templateDefaults || {}) },
+        touchPanel: { ...sahlConfig.touchPanel, ...(patch.touchPanel || {}) },
+        inquiryFields: { ...sahlConfig.inquiryFields, ...(patch.inquiryFields || {}) },
+      });
+      setLocalSahlConfig(next);
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem(SAHL_LOCAL_CONFIG_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+      }
+      setAppSettings((prev) => (prev ? { ...prev, sahlConfig: next } : prev));
+      if (!persistToServer) return { ok: true };
+      try {
+        const res = await fetch("/api/settings", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sahlConfig: patch }),
+        });
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          return { ok: false, error: d.error || "تم الحفظ محلياً فقط (يتطلب صلاحية إدارة الإعدادات للحفظ للسيرفر)" };
+        }
+        return { ok: true };
+      } catch {
+        return { ok: true }; // saved locally for offline use
+      }
+    },
+    [sahlConfig]
+  );
+
   const userSettings: Partial<UserSettingsJson> | undefined = effectiveUser?.userSettings;
   const currencySymbol = appSettings?.currencySymbol || "ج.م";
 
@@ -491,6 +554,8 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
         isImpersonating,
         permissions,
         appSettings,
+        sahlConfig,
+        updateSahlConfig,
         featureFlags,
         switchableUsers,
         bootstrap,

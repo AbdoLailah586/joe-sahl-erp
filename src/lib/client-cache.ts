@@ -26,6 +26,9 @@ export interface CachedItem {
   defaultSellPrice: number;
   minSellPrice: number;
   defaultDiscountPct: number;
+  reorderPoint?: number;
+  lastPurchaseAt?: string | null;
+  specsText?: string;
   weightedAvgCost?: number;
   lastPurchasePrice?: number;
   lastPurchaseNetPrice?: number;

@@ -33,15 +33,17 @@ import { round2 } from "@/lib/accounting";
 export async function GET(req: NextRequest) {
   const ctx = await getAuthContext();
   if (!ctx) return unauthorizedResponse();
-  if (!canAccessPage(ctx, "reports") && !canAccessPage(ctx, "dashboard") && !canAccessPage(ctx, "items")) {
+  if (!canAccessPage(ctx, "reports") && !canAccessPage(ctx, "dashboard") && !canAccessPage(ctx, "items") && !canAccessPage(ctx, "accounts") && !canAccessPage(ctx, "stocktake")) {
     return forbiddenResponse();
   }
 
-  const report = req.nextUrl.searchParams.get("report") || "daily"; // daily | sales_analysis | inventory_value | pnl | cashflow_cogs | overview
+  const report = req.nextUrl.searchParams.get("report") || "daily"; // daily | sales_analysis | purchase_analysis | tax | inventory_value | pnl | cashflow_cogs | warehouse_movement | credit_invoices | checks_installments
   const fromParam = req.nextUrl.searchParams.get("from");
   const toParam = req.nextUrl.searchParams.get("to");
   const warehouseId = req.nextUrl.searchParams.get("warehouseId") || "all";
   const treasuryId = req.nextUrl.searchParams.get("treasuryId") || "all";
+  const itemIdFilter = req.nextUrl.searchParams.get("itemId") || "all";
+  const movementTypeFilter = req.nextUrl.searchParams.get("movementType") || "all";
   const groupBy = req.nextUrl.searchParams.get("groupBy") || "item"; // warehouse | item | category | account | sales_rep | cashier | payment_mode
   const valuationBasis = req.nextUrl.searchParams.get("basis") || "weighted_avg"; // weighted_avg | last_purchase
   const asOfDateParam = req.nextUrl.searchParams.get("asOfDate");
@@ -54,6 +56,100 @@ export async function GET(req: NextRequest) {
   const startDate = fromParam ? new Date(`${fromParam}T00:00:00`) : defaultFrom;
   const endDate = toParam ? new Date(`${toParam}T23:59:59`) : new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
   const showCosts = canViewCosts(ctx);
+
+  // 0. Warehouse Stock Movement Report ("تقرير حركة مخزن")
+  if (report === "warehouse_movement") {
+    const [ledgerRows, allItems, allWhs, allUsers] = await Promise.all([
+      db
+        .select()
+        .from(stockLedger)
+        .where(and(gte(stockLedger.movementDate, startDate), lte(stockLedger.movementDate, endDate)))
+        .orderBy(desc(stockLedger.movementDate))
+        .limit(500),
+      db.select({ id: items.id, nameAr: items.nameAr, barcode: items.barcode, itemNumber: items.itemNumber }).from(items),
+      db.select().from(warehouses),
+      db.select({ id: users.id, displayName: users.displayName }).from(users),
+    ]);
+    const itemMap = new Map(allItems.map((i) => [i.id, i]));
+    const whMap = new Map(allWhs.map((w) => [w.id, w.name]));
+    const userMap = new Map(allUsers.map((u) => [u.id, u.displayName]));
+
+    const movements = ledgerRows
+      .filter((l) => {
+        if (!isWarehouseAllowed(ctx, l.warehouseId)) return false;
+        if (warehouseId !== "all" && l.warehouseId !== warehouseId) return false;
+        if (itemIdFilter !== "all" && l.itemId !== itemIdFilter) return false;
+        if (movementTypeFilter !== "all" && l.movementType !== movementTypeFilter) return false;
+        return true;
+      })
+      .map((l) => {
+        const it = itemMap.get(l.itemId);
+        return {
+          id: l.id,
+          movementDate: l.movementDate,
+          movementType: l.movementType,
+          itemId: l.itemId,
+          itemNumber: it?.itemNumber ?? "",
+          itemName: it?.nameAr || l.itemId,
+          barcode: it?.barcode || "",
+          warehouseName: whMap.get(l.warehouseId) || l.warehouseId,
+          qtyIn: Number(l.qtyIn),
+          qtyOut: Number(l.qtyOut),
+          balanceAfter: Number(l.balanceAfter),
+          unitCost: showCosts ? Number(l.unitCost) : undefined,
+          notes: l.notes || "",
+          userName: l.createdBy ? userMap.get(l.createdBy) || "—" : "—",
+        };
+      });
+
+    const totalIn = round2(movements.reduce((s, m) => s + m.qtyIn, 0));
+    const totalOut = round2(movements.reduce((s, m) => s + m.qtyOut, 0));
+    return NextResponse.json({ movements, summary: { totalIn, totalOut, net: round2(totalIn - totalOut), count: movements.length } });
+  }
+
+  // 0b. System-wide Credit Invoices & Checks/Installments Follow-up ("متابعة سداد الفواتير الآجلة" / "الشيكات والأقساط")
+  if (report === "credit_invoices" || report === "checks_installments") {
+    const [allInvs, allAccs] = await Promise.all([
+      db.select().from(invoices).orderBy(desc(invoices.invoiceDate)).limit(500),
+      db.select({ id: accounts.id, name: accounts.name, phone: accounts.phone, accountType: accounts.accountType }).from(accounts),
+    ]);
+    const accMap = new Map(allAccs.map((a) => [a.id, a]));
+    const rows = allInvs
+      .filter((inv) => {
+        if (inv.invoiceType === "quote") return false;
+        const rem = Math.max(0, round2(Number(inv.total) - Number(inv.paidAmount ?? 0)));
+        if (report === "credit_invoices") {
+          return inv.paymentMode !== "cash" || rem > 0;
+        }
+        // checks_installments: look for partial/credit or notes referencing قسط/شيك
+        return inv.paymentMode === "partial" || inv.paymentMode === "credit" || /قسط|شيك|install|check/i.test(inv.notes || "");
+      })
+      .map((inv) => {
+        const acc = inv.accountId ? accMap.get(inv.accountId) : null;
+        const total = Number(inv.total);
+        const paid = Number(inv.paidAmount ?? 0);
+        const rem = Math.max(0, round2(total - paid));
+        return {
+          id: inv.id,
+          invoiceNumber: inv.invoiceNumber,
+          invoiceType: inv.invoiceType,
+          invoiceDate: inv.invoiceDate,
+          accountId: inv.accountId,
+          accountName: acc?.name || "نقدي / غير محدد",
+          accountPhone: acc?.phone || "",
+          paymentMode: inv.paymentMode,
+          total,
+          paidAmount: paid,
+          remainingAmount: rem,
+          notes: inv.notes || "",
+        };
+      });
+
+    const totalRemaining = round2(rows.reduce((s, r) => s + r.remainingAmount, 0));
+    const totalAmount = round2(rows.reduce((s, r) => s + r.total, 0));
+    const totalPaid = round2(rows.reduce((s, r) => s + r.paidAmount, 0));
+    return NextResponse.json({ rows, summary: { totalAmount, totalPaid, totalRemaining, count: rows.length } });
+  }
 
   // 1. Warehouse Stock Valuation (Videos 1 & 13)
   if (report === "inventory_value") {

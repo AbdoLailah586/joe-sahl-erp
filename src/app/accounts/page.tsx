@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
+import { triggerSahlPrint } from "@/lib/sahl-print";
 import {
   Plus,
   Trash2,
@@ -22,7 +23,7 @@ import {
 
 export default function AccountsPage() {
   const router = useRouter();
-  const { bootstrap, canAction, fmtCurrency, fmtDateTime, fmtNum, beep, refreshSessionAndData } = useErp();
+  const { bootstrap, appSettings, sahlConfig, canAction, fmtCurrency, fmtDateTime, fmtNum, beep, refreshSessionAndData } = useErp();
   const priceTiers = bootstrap?.priceTiers || [];
 
   const [search, setSearch] = useState("");
@@ -46,6 +47,7 @@ export default function AccountsPage() {
   const [selectedEntryRefId, setSelectedEntryRefId] = useState<string | null>(null);
 
   const [creditModalOpen, setCreditModalOpen] = useState(false);
+  const [creditModalTitle, setCreditModalTitle] = useState("الفواتير الآجلة والدفعات المستحقة");
   const [creditInvoices, setCreditInvoices] = useState<Array<Record<string, unknown>>>([]);
   const [asOfModalOpen, setAsOfModalOpen] = useState(false);
   const [asOfDraft, setAsOfDraft] = useState(() => new Date().toISOString().slice(0, 10));
@@ -105,6 +107,20 @@ export default function AccountsPage() {
       newParamHandledRef.current = true;
       setSelectedAccId(String(accountsList[0].id));
       setStatementModalMode("statement");
+    } else if (sp.get("view") === "statement_items" && accountsList.length > 0) {
+      newParamHandledRef.current = true;
+      setSelectedAccId(String(accountsList[0].id));
+      setStatementModalMode("items");
+    } else if (sp.get("view") === "credit" || sp.get("view") === "checks") {
+      newParamHandledRef.current = true;
+      const isChecks = sp.get("view") === "checks";
+      setCreditModalTitle(isChecks ? "متابعة سداد الشيكات والأقساط" : "متابعة سداد الفواتير الآجلة (كل الحسابات)");
+      fetch(`/api/reports?report=${isChecks ? "checks_installments" : "credit_invoices"}`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          setCreditInvoices(d?.rows || []);
+          setCreditModalOpen(true);
+        });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bootstrap, accountsList]);
@@ -500,7 +516,32 @@ export default function AccountsPage() {
             <div className="flex gap-1.5">
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => {
+                  triggerSahlPrint(
+                    {
+                      kind: "account_statement",
+                      titleAr: "قائمة الحسابات وأرصدتها",
+                      docNumber: new Date().toISOString().slice(0, 10),
+                      dateStr: new Date().toLocaleString("en-GB"),
+                      lines: accountsList.map((a) => ({
+                        code: String(a.accountNumber),
+                        name: String(a.name),
+                        unitName: a.accountType === "supplier" ? "مورد" : "عميل",
+                        quantity: 1,
+                        unitPrice: Number(a.currentBalance),
+                        total: Number(a.currentBalance),
+                      })),
+                      total: Math.round((summary.totalDebit - summary.totalCredit) * 100) / 100,
+                    },
+                    {
+                      businessName: appSettings?.businessName || "like sahl",
+                      businessPhone: appSettings?.businessPhone,
+                      businessAddress: appSettings?.businessAddress,
+                      currencySymbol: appSettings?.currencySymbol,
+                    },
+                    sahlConfig
+                  );
+                }}
                 className="sahl-tile flex-1 py-2 px-2 flex items-center justify-center gap-1.5"
               >
                 <Printer className="w-4 h-4 text-slate-800" />
@@ -685,7 +726,7 @@ export default function AccountsPage() {
         <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-[4px] border border-[#D4D8DF] shadow-xl max-w-2xl w-full p-4 space-y-3 text-xs">
             <div className="flex justify-between items-center border-b pb-2">
-              <h3 className="font-extrabold text-sm">الفواتير الآجلة والدفعات المستحقة — {String(activeAcc?.name || "")}</h3>
+              <h3 className="font-extrabold text-sm">{creditModalTitle}{activeAcc ? ` — ${String(activeAcc.name)}` : ""}</h3>
               <button type="button" onClick={() => setCreditModalOpen(false)}><X className="w-4 h-4" /></button>
             </div>
             <table className="sahl-grid">

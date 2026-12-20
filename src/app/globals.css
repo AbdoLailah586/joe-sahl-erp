@@ -23,28 +23,36 @@
 .sahl-metro-woven {
   background-color: #1c1c1c;
   background-image:
-    linear-gradient(45deg, rgba(255, 255, 255, 0.025) 25%, transparent 25%),
-    linear-gradient(-45deg, rgba(255, 255, 255, 0.025) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, rgba(0, 0, 0, 0.18) 75%),
-    linear-gradient(-45deg, transparent 75%, rgba(0, 0, 0, 0.18) 75%);
-  background-size: 8px 8px;
+    linear-gradient(45deg, rgba(255, 255, 255, 0.03) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.03) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(0, 0, 0, 0.22) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(0, 0, 0, 0.22) 75%);
+  background-size: 6px 6px;
 }
 .sahl-metro-purple {
-  background-color: #261436;
-  background-image: radial-gradient(circle at 20% 20%, rgba(168, 85, 247, 0.18), transparent 55%),
-    linear-gradient(45deg, rgba(255, 255, 255, 0.02) 25%, transparent 25%);
-  background-size: auto, 8px 8px;
+  background-color: #4a235a;
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.025) 25%, transparent 25%),
+    radial-gradient(circle at 20% 20%, rgba(206, 109, 193, 0.25), transparent 55%);
+  background-size: 6px 6px, auto;
+}
+.sahl-metro-cyan {
+  background-color: #0d4b75;
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.025) 25%, transparent 25%),
+    radial-gradient(circle at 80% 10%, rgba(86, 180, 233, 0.25), transparent 55%);
+  background-size: 6px 6px, auto;
 }
 .sahl-metro-navy {
   background-color: #0b2438;
   background-image: radial-gradient(circle at 80% 10%, rgba(0, 168, 232, 0.18), transparent 50%),
     linear-gradient(45deg, rgba(255, 255, 255, 0.02) 25%, transparent 25%);
-  background-size: auto, 8px 8px;
+  background-size: auto, 6px 6px;
 }
 .sahl-metro-light {
   background-color: #e9ecf0;
   background-image: linear-gradient(45deg, rgba(0, 0, 0, 0.02) 25%, transparent 25%);
-  background-size: 8px 8px;
+  background-size: 6px 6px;
 }
 
 .sahl-modal-green {

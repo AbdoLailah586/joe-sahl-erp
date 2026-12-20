@@ -10,6 +10,7 @@ import { ViewCustomizerBar, type ActiveViewConfig } from "@/components/ViewCusto
 import type { CachedItem } from "@/lib/client-cache";
 import { buildBarcodeSvgString } from "@/lib/barcode";
 import { formatCategoryLabel } from "@/lib/format";
+import { triggerSahlBarcodePrint, triggerSahlPrint } from "@/lib/sahl-print";
 import {
   Plus,
   Search,
@@ -49,6 +50,8 @@ export default function ItemsPage() {
   const router = useRouter();
   const {
     bootstrap,
+    appSettings,
+    sahlConfig,
     canAction,
     isFlag,
     hiddenCols,
@@ -78,10 +81,13 @@ export default function ItemsPage() {
   const [barcodePrintItems, setBarcodePrintItems] = useState<CachedItem[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Sahl Extra Action Modals (Screenshot 1 left tiles)
+  // Sahl Extra Action Modals (Screenshot 1 left tiles + menu links)
   const [serialModalOpen, setSerialModalOpen] = useState(false);
   const [serialQuery, setSerialQuery] = useState("");
   const [validityModalOpen, setValidityModalOpen] = useState(false);
+  const [inquiryModalOpen, setInquiryModalOpen] = useState(false);
+  const [inquiryQuery, setInquiryQuery] = useState("");
+  const [lowStockOnly, setLowStockOnly] = useState(false);
 
   // Quick Inline Multi-Product Edit (Name / Price / Quantity / Barcode)
   const [quickEditMode, setQuickEditMode] = useState(false);
@@ -139,9 +145,22 @@ export default function ItemsPage() {
     const sp = new URLSearchParams(window.location.search);
     if (sp.get("new") === "1") {
       newParamHandledRef.current = true;
-      if (canAction("items.create")) {
-        openNewCard();
-      }
+      if (canAction("items.create")) openNewCard();
+    } else if (sp.get("modal") === "inquiry") {
+      newParamHandledRef.current = true;
+      setInquiryModalOpen(true);
+    } else if (sp.get("modal") === "serial") {
+      newParamHandledRef.current = true;
+      setSerialModalOpen(true);
+    } else if (sp.get("modal") === "validity") {
+      newParamHandledRef.current = true;
+      setValidityModalOpen(true);
+    } else if (sp.get("filter") === "low_stock") {
+      newParamHandledRef.current = true;
+      setLowStockOnly(true);
+    } else if (sp.get("action") === "movement" && bootstrap.items[0]) {
+      newParamHandledRef.current = true;
+      setSelectedItemId(bootstrap.items[0].id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bootstrap]);
@@ -152,6 +171,7 @@ export default function ItemsPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = items.filter((i) => {
+      if (lowStockOnly && Number(i.quantity || 0) > Number(i.reorderPoint ?? 3)) return false;
       if (statusFilter === "active" && (!i.isActive || i.quantity <= 0)) return false;
       if (statusFilter === "out" && (!i.isActive || i.quantity > 0)) return false;
       if (statusFilter === "inactive" && i.isActive) return false;
@@ -174,7 +194,7 @@ export default function ItemsPage() {
     });
 
     return list;
-  }, [items, categoryFilter, statusFilter, search, sortBy]);
+  }, [items, categoryFilter, statusFilter, search, sortBy, lowStockOnly]);
 
   useEffect(() => {
     setPage(1);
@@ -653,6 +673,13 @@ export default function ItemsPage() {
           />
         )}
 
+        {lowStockOnly && (
+          <div className="no-print bg-[#FFF8DF] border border-[#E5C547] px-3 py-1.5 flex items-center justify-between font-bold text-amber-950 rounded-[2px]">
+            <span>عرض الأصناف التي تجاوزت أقل كمية (الرصيد &le; حد الطلب) فقط — {fmtNum(filtered.length)} صنف</span>
+            <button type="button" onClick={() => setLowStockOnly(false)} className="sahl-tile px-2.5 py-0.5 text-[11px]">إظهار الكل</button>
+          </div>
+        )}
+
         {/* RIGHT-ALIGNED SEARCH & CATEGORY FILTER STRIP (Screenshot 1) */}
         <div className="no-print sahl-panel p-2 bg-white space-y-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -999,8 +1026,34 @@ export default function ItemsPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setBarcodePrintItems(filtered.slice(0, 60));
-                  setTimeout(() => window.print(), 100);
+                  const list = filtered.slice(0, 100);
+                  triggerSahlPrint(
+                    {
+                      kind: "stocktake",
+                      titleAr: lowStockOnly ? "الأصناف التي تجاوزت أقل كمية" : "قائمة الأصناف",
+                      docNumber: new Date().toISOString().slice(0, 10),
+                      dateStr: new Date().toLocaleString("en-GB"),
+                      lines: list.map((it) => ({
+                        code: it.code || String(it.itemNumber),
+                        barcode: it.barcode || "",
+                        name: it.nameAr,
+                        unitName: it.unitName,
+                        quantity: it.quantity,
+                        unitPrice: it.defaultSellPrice,
+                        total: Math.round(it.quantity * it.defaultSellPrice * 100) / 100,
+                      })),
+                      total: Math.round(list.reduce((s, it) => s + it.quantity * it.defaultSellPrice, 0) * 100) / 100,
+                    },
+                    {
+                      businessName: appSettings?.businessName || "like sahl",
+                      businessPhone: appSettings?.businessPhone,
+                      businessAddress: appSettings?.businessAddress,
+                      taxNumber: appSettings?.taxNumber,
+                      receiptFooter: appSettings?.receiptFooter,
+                      currencySymbol: appSettings?.currencySymbol,
+                    },
+                    sahlConfig
+                  );
                 }}
                 className="sahl-tile flex-1 py-2 px-2 flex items-center justify-center gap-1.5"
               >
@@ -1043,7 +1096,7 @@ export default function ItemsPage() {
 
             <div className="grid grid-cols-2 gap-1.5">
               <Link
-                href="/stocktake"
+                href="/stocktake?tab=ledger"
                 className="sahl-tile py-2 px-2 flex items-center justify-center gap-1 text-[11px]"
               >
                 <Warehouse className="w-3.5 h-3.5 text-[#26A9E0]" />
@@ -1078,7 +1131,22 @@ export default function ItemsPage() {
                         ? [activeItem]
                         : filtered.slice(0, 24);
                   setBarcodePrintItems(chosen);
-                  setTimeout(() => window.print(), 100);
+                  triggerSahlBarcodePrint(
+                    chosen.map((it) => ({
+                      nameAr: it.nameAr,
+                      barcode: it.barcode,
+                      itemNumber: it.itemNumber,
+                      defaultSellPrice: it.defaultSellPrice,
+                      tierPrices: it.tierPrices,
+                    })),
+                    {
+                      businessName: appSettings?.businessName || "like sahl",
+                      currencySymbol: appSettings?.currencySymbol,
+                      taxEnabled: appSettings?.taxEnabled,
+                      defaultTaxRate: appSettings?.defaultTaxRate,
+                    },
+                    sahlConfig
+                  );
                 }}
                 className="sahl-tile py-2 px-1.5 text-[11px] flex items-center justify-center gap-1"
               >
@@ -1603,6 +1671,67 @@ export default function ItemsPage() {
           </div>
         </div>
       )}
+
+      {/* Item Inquiry Modal ("استعلام عن صنف" matching Sahl CustomersInqueryForm) */}
+      {inquiryModalOpen && (() => {
+        const iq = inquiryQuery.trim().toLowerCase();
+        const hit = iq
+          ? items.find((i) => `${i.barcode || ""}`.toLowerCase() === iq || String(i.itemNumber) === iq || i.nameAr.toLowerCase().includes(iq))
+          : activeItem || items[0] || null;
+        const f = sahlConfig.inquiryFields;
+        const tierList = priceTiers.slice(0, 4);
+        return (
+          <div className="no-print fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+            <div className="bg-white rounded-[4px] border-2 border-[#00A2E8] shadow-2xl max-w-xl w-full p-4 space-y-3 text-xs">
+              <div className="flex justify-between items-center border-b pb-2">
+                <h3 className="font-extrabold text-sm text-[#00A2E8]">استعلام عن صنف</h3>
+                <button type="button" onClick={() => setInquiryModalOpen(false)}><X className="w-4 h-4" /></button>
+              </div>
+              <input
+                type="text"
+                autoFocus
+                value={inquiryQuery}
+                onChange={(e) => setInquiryQuery(e.target.value)}
+                placeholder="امسح الباركود أو اكتب اسم الصنف..."
+                className="w-full h-11 px-3 bg-[#C84B2C] text-white placeholder:text-white/80 font-extrabold text-sm rounded-[2px] outline-none"
+              />
+              {hit ? (
+                <div className="space-y-3">
+                  <div className="bg-[#F4F5F7] border border-[#D4D8DF] p-3 text-center">
+                    <div className="text-lg font-black text-slate-900">{hit.nameAr}</div>
+                    <div className="text-[11px] font-mono text-slate-500 mt-0.5">#{hit.itemNumber} · باركود: {hit.barcode || "—"}</div>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-center">
+                    {f.showQty && (
+                      <div className="bg-[#1AB353] text-white p-3">
+                        <div className="text-[11px] font-bold">الكمية المتاحة</div>
+                        <div className="text-2xl font-black">{fmtQty(hit.quantity)}</div>
+                      </div>
+                    )}
+                    {tierList.map((tier, idx) => {
+                      const showFlag = idx === 0 ? f.showPrice1 : idx === 1 ? f.showPrice2 : idx === 2 ? f.showPrice3 : f.showPrice4;
+                      if (!showFlag) return null;
+                      const val = hit.tierPrices?.[tier.id] ?? (idx === 0 ? hit.defaultSellPrice : 0);
+                      return (
+                        <div key={tier.id} className="bg-[#F5D23B] text-slate-950 p-3 border border-[#D8B41D]">
+                          <div className="text-[11px] font-bold">{tier.nameAr}</div>
+                          <div className="text-xl font-black">{fmtCurrency(val)}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="flex justify-between gap-2 pt-1">
+                    <Link href={`/items/${hit.id}`} className="sahl-btn-green px-4 py-1.5">فتح حركة وتفاصيل الصنف</Link>
+                    <button type="button" onClick={() => setInquiryModalOpen(false)} className="sahl-tile px-5 py-1.5">إغلاق</button>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-6 text-center text-slate-400 font-bold">لا يوجد صنف مطابق.</div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Printable Barcode Stickers View */}
       {barcodePrintItems.length > 0 && (
