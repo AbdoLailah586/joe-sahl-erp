@@ -11,6 +11,7 @@ import type { CachedItem } from "@/lib/client-cache";
 import { buildBarcodeSvgString } from "@/lib/barcode";
 import { formatCategoryLabel } from "@/lib/format";
 import { triggerSahlBarcodePrint, triggerSahlPrint } from "@/lib/sahl-print";
+import { searchErpItems, smartErpTextMatches } from "@/lib/nlp-search";
 import {
   Plus,
   Search,
@@ -169,20 +170,24 @@ export default function ItemsPage() {
   const visibleCols = viewConfig.visibleColumns.filter((c) => !restricted.has(c));
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = items.filter((i) => {
+    const q = search.trim();
+    const baseList = items.filter((i) => {
       if (lowStockOnly && Number(i.quantity || 0) > Number(i.reorderPoint ?? 3)) return false;
       if (statusFilter === "active" && (!i.isActive || i.quantity <= 0)) return false;
       if (statusFilter === "out" && (!i.isActive || i.quantity > 0)) return false;
       if (statusFilter === "inactive" && i.isActive) return false;
       if (categoryFilter !== "all" && i.categoryId !== categoryFilter) return false;
-      if (q) {
-        const hay = `${i.itemNumber} ${i.code || ""} ${i.barcode || ""} ${i.nameAr} ${i.nameEn}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
       return true;
     });
 
+    if (q) {
+      const allowedIds = new Set(baseList.map((i) => i.id));
+      return searchErpItems(items, q, { topK: items.length })
+        .results.map((h) => h.item)
+        .filter((i) => allowedIds.has(i.id));
+    }
+
+    const list = [...baseList];
     list.sort((a, b) => {
       const va = (a as unknown as Record<string, unknown>)[sortBy.key];
       const vb = (b as unknown as Record<string, unknown>)[sortBy.key];
@@ -220,14 +225,15 @@ export default function ItemsPage() {
   );
 
   const serialMatches = useMemo(() => {
-    const q = serialQuery.trim().toLowerCase();
+    const q = serialQuery.trim();
     if (!q) return [];
-    return items.filter(
+    const exact = items.filter(
       (i) =>
         String(i.itemNumber) === q ||
-        (i.barcode || "").toLowerCase().includes(q) ||
-        (i.code || "").toLowerCase().includes(q)
-    ).slice(0, 20);
+        smartErpTextMatches(q, `${i.barcode || ""} ${i.code || ""}`)
+    );
+    if (exact.length > 0) return exact.slice(0, 20);
+    return searchErpItems(items, q, { topK: 20 }).results.map((h) => h.item);
   }, [items, serialQuery]);
 
   function toggleChecked(id: string) {
@@ -1674,9 +1680,11 @@ export default function ItemsPage() {
 
       {/* Item Inquiry Modal ("استعلام عن صنف" matching Sahl CustomersInqueryForm) */}
       {inquiryModalOpen && (() => {
-        const iq = inquiryQuery.trim().toLowerCase();
+        const iq = inquiryQuery.trim();
         const hit = iq
-          ? items.find((i) => `${i.barcode || ""}`.toLowerCase() === iq || String(i.itemNumber) === iq || i.nameAr.toLowerCase().includes(iq))
+          ? (items.find((i) => `${i.barcode || ""}`.toLowerCase() === iq.toLowerCase() || String(i.itemNumber) === iq) ||
+            searchErpItems(items, iq, { topK: 1 }).results[0]?.item ||
+            null)
           : activeItem || items[0] || null;
         const f = sahlConfig.inquiryFields;
         const tierList = priceTiers.slice(0, 4);

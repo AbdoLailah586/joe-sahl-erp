@@ -20,6 +20,7 @@ import {
   auditLogs,
 } from "@/db/schema";
 import { bumpCatalogEpoch, getAuthContext, isFeatureEnabled } from "@/lib/auth";
+import { buildTextVocabContext, smartErpTextMatches } from "@/lib/nlp-search";
 import {
   canPerformAction,
   canViewCosts,
@@ -69,6 +70,10 @@ export async function GET(req: NextRequest) {
     .orderBy(desc(invoices.invoiceDate), desc(invoices.invoiceNumber))
     .limit(400);
 
+  const invVocabCtx = search
+    ? buildTextVocabContext(invRows.map((inv) => `${inv.invoiceNumber} ${inv.referenceNo} ${inv.notes}`))
+    : undefined;
+
   const allowedInvoices = invRows.filter((inv) => {
     if (!isWarehouseAllowed(ctx, inv.warehouseId)) return false;
     if (inv.treasuryId && !isTreasuryAllowed(ctx, inv.treasuryId)) return false;
@@ -76,8 +81,8 @@ export async function GET(req: NextRequest) {
       if (inv.cashierUserId && inv.cashierUserId !== ctx.effectiveUser.id) return false;
     }
     if (search) {
-      const hay = `${inv.invoiceNumber} ${inv.referenceNo} ${inv.notes}`.toLowerCase();
-      if (!hay.includes(search)) return false;
+      const hay = `${inv.invoiceNumber} ${inv.referenceNo} ${inv.notes}`;
+      if (!smartErpTextMatches(search, hay, invVocabCtx)) return false;
     }
     return true;
   });

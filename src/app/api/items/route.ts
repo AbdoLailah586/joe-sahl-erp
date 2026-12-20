@@ -27,6 +27,7 @@ import {
 } from "@/lib/rbac";
 import { createJoeStoreProductForItem, enqueueItemsSync } from "@/lib/joe-store-sync";
 import { applyItemFieldEdits, ItemPermissionError } from "@/lib/item-edits";
+import { searchErpItems } from "@/lib/nlp-search";
 
 export async function GET(req: NextRequest) {
   const ctx = await getAuthContext();
@@ -70,16 +71,25 @@ export async function GET(req: NextRequest) {
   const showCosts = canViewCosts(ctx);
   const categoryScope = ctx.permissions.dataScope.category_ids;
 
-  const list = itemRows
-    .filter((i) => {
-      if (categoryScope !== "all" && (!i.categoryId || !categoryScope.includes(i.categoryId))) return false;
-      if (categoryId && categoryId !== "all" && i.categoryId !== categoryId) return false;
-      if (q) {
-        const hay = `${i.itemNumber} ${i.code || ""} ${i.barcode || ""} ${i.nameAr} ${i.nameEn}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    })
+  const baseItems = itemRows.filter((i) => {
+    if (categoryScope !== "all" && (!i.categoryId || !categoryScope.includes(i.categoryId))) return false;
+    if (categoryId && categoryId !== "all" && i.categoryId !== categoryId) return false;
+    return true;
+  });
+
+  const matchedItems = q
+    ? searchErpItems(
+        baseItems.map((i) => ({
+          ...i,
+          categoryName: i.categoryId ? catMap.get(i.categoryId) || "عام" : "عام",
+          quantity: stockMap.get(i.id)?.qty ?? 0,
+        })),
+        q,
+        { topK: baseItems.length },
+      ).results.map((h) => h.item)
+    : baseItems;
+
+  const list = matchedItems
     .map((i) => {
       const st = stockMap.get(i.id) ?? { qty: 0, reserved: 0 };
       const tierPrices = priceMap.get(i.id) ?? { "tier-retail": Number(i.defaultSellPrice) };

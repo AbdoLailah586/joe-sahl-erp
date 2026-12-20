@@ -5,6 +5,7 @@ import { AppShell } from "@/components/AppShell";
 import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
 import { isOfflineNetworkError } from "@/lib/offline-queue";
+import { searchErpItems } from "@/lib/nlp-search";
 import { ScanBarcode, Award, Clock, CheckCircle2 } from "lucide-react";
 
 export default function SalesScanPage() {
@@ -159,7 +160,10 @@ export default function SalesScanPage() {
   }
 
   const quickMatches = scanInput.trim()
-    ? items.filter((i) => i.isActive && `${i.nameAr} ${i.barcode || ""} ${i.code || ""}`.toLowerCase().includes(scanInput.trim().toLowerCase())).slice(0, 8)
+    ? searchErpItems(items, scanInput.trim(), { topK: 20 })
+        .results.map((h) => h.item)
+        .filter((i) => i.isActive)
+        .slice(0, 8)
     : [];
 
   return (

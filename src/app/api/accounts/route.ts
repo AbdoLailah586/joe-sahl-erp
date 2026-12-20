@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { accounts, accountLedger, auditLogs } from "@/db/schema";
 import { bumpCatalogEpoch, getAuthContext, isFeatureEnabled } from "@/lib/auth";
 import { canAccessPage, canPerformAction, forbiddenResponse, unauthorizedResponse } from "@/lib/rbac";
+import { buildTextVocabContext, smartErpTextMatches } from "@/lib/nlp-search";
 
 export async function GET(req: NextRequest) {
   const ctx = await getAuthContext();
@@ -41,6 +42,10 @@ export async function GET(req: NextRequest) {
     new Set(rows.map((a) => a.classification).filter((c) => Boolean(c && c.trim())))
   );
 
+  const accVocabCtx = q
+    ? buildTextVocabContext(rows.map((a) => `${a.accountNumber} ${a.code || ""} ${a.name} ${a.phone || ""} ${a.classification || ""}`))
+    : undefined;
+
   const filtered = rows
     .map((a) => ({
       ...a,
@@ -59,8 +64,8 @@ export async function GET(req: NextRequest) {
       if (hideZero && a.effectiveBalance === 0) return false;
       if (reviewOnly && !(a.notes || "").trim()) return false;
       if (q) {
-        const hay = `${a.accountNumber} ${a.code || ""} ${a.name} ${a.phone || ""} ${a.classification || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        const hay = `${a.accountNumber} ${a.code || ""} ${a.name} ${a.phone || ""} ${a.classification || ""}`;
+        if (!smartErpTextMatches(q, hay, accVocabCtx)) return false;
       }
       return true;
     });

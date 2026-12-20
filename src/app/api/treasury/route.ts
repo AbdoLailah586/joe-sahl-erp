@@ -21,6 +21,7 @@ import {
   unauthorizedResponse,
 } from "@/lib/rbac";
 import { round2 } from "@/lib/accounting";
+import { smartErpTextMatches } from "@/lib/nlp-search";
 
 export async function GET(req: NextRequest) {
   const ctx = await getAuthContext();
@@ -98,8 +99,8 @@ export async function GET(req: NextRequest) {
 
     if (treasuryId !== "all" && tx.treasuryId !== treasuryId) continue;
     if (noteSearch) {
-      const hay = `${tx.refNumber} ${tx.notes} ${tx.accountId ? accMap.get(tx.accountId) || "" : ""}`.toLowerCase();
-      if (!hay.includes(noteSearch)) continue;
+      const hay = `${tx.refNumber} ${tx.notes} ${tx.accountId ? accMap.get(tx.accountId) || "" : ""}`;
+      if (!smartErpTextMatches(noteSearch, hay)) continue;
     }
 
     filteredTxs.push({

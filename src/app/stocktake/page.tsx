@@ -5,6 +5,7 @@ import { AppShell } from "@/components/AppShell";
 import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
 import type { CachedItem } from "@/lib/client-cache";
+import { searchErpItems } from "@/lib/nlp-search";
 import { ClipboardCheck, AlertTriangle, Plus, Trash2, Download, Search, ArrowRightLeft, SlidersHorizontal, Check } from "lucide-react";
 
 interface StocktakeDraftLine {
@@ -198,15 +199,11 @@ export default function StocktakePage() {
   }
 
   const scanMatches = scanInput.trim()
-    ? items
-        .filter((i) => `${i.nameAr} ${i.barcode || ""} ${i.itemNumber}`.toLowerCase().includes(scanInput.trim().toLowerCase()))
-        .slice(0, 8)
+    ? searchErpItems(items, scanInput.trim(), { topK: 8 }).results.map((h) => h.item)
     : [];
 
   const adjMatches = adjItemQuery.trim() && !adjItem
-    ? items
-        .filter((i) => `${i.nameAr} ${i.barcode || ""} ${i.itemNumber}`.toLowerCase().includes(adjItemQuery.trim().toLowerCase()))
-        .slice(0, 8)
+    ? searchErpItems(items, adjItemQuery.trim(), { topK: 8 }).results.map((h) => h.item)
     : [];
 
   async function submitTransfer() {
@@ -252,9 +249,7 @@ export default function StocktakePage() {
   }
 
   const transferMatches = transferScan.trim()
-    ? items
-        .filter((i) => `${i.nameAr} ${i.barcode || ""} ${i.itemNumber}`.toLowerCase().includes(transferScan.trim().toLowerCase()))
-        .slice(0, 8)
+    ? searchErpItems(items, transferScan.trim(), { topK: 8 }).results.map((h) => h.item)
     : [];
 
   return (

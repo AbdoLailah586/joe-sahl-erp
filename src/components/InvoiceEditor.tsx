@@ -11,6 +11,7 @@ import { formatCategoryLabel } from "@/lib/format";
 import { triggerSahlBarcodePrint, triggerSahlPrint } from "@/lib/sahl-print";
 import type { SahlDocTemplateKind } from "@/lib/sahl-config";
 import { ViewCustomizerBar, type ActiveViewConfig } from "@/components/ViewCustomizerBar";
+import { searchErpItems } from "@/lib/nlp-search";
 import {
   Search,
   Trash2,
@@ -252,14 +253,11 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
   }
 
   const searchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
     if (!q) return [];
-    return items
-      .filter((i) => {
-        if (!i.isActive) return false;
-        const hay = `${i.itemNumber} ${i.code || ""} ${i.barcode || ""} ${i.nameAr} ${i.nameEn}`.toLowerCase();
-        return hay.includes(q);
-      })
+    return searchErpItems(items, q, { topK: 30 })
+      .results.map((h) => h.item)
+      .filter((i) => i.isActive)
       .slice(0, 12);
   }, [items, searchQuery]);
 
@@ -2201,13 +2199,10 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {items
-                    .filter((i) => {
-                      const q = inquiryFilter.trim().toLowerCase();
-                      if (!q) return true;
-                      return `${i.itemNumber} ${i.nameAr} ${i.barcode || ""}`.toLowerCase().includes(q);
-                    })
-                    .slice(0, 60)
+                  {(inquiryFilter.trim()
+                    ? searchErpItems(items, inquiryFilter.trim(), { topK: 60 }).results.map((h) => h.item)
+                    : items.slice(0, 60)
+                  )
                     .map((it) => (
                       <tr
                         key={it.id}

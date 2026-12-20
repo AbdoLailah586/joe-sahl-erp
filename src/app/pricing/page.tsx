@@ -6,6 +6,7 @@ import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
 import { Save, Calculator, CheckCircle2 } from "lucide-react";
 import { formatCategoryLabel } from "@/lib/format";
+import { searchErpItems } from "@/lib/nlp-search";
 
 export default function BatchPricingPage() {
   const { bootstrap, canAction, fmtCurrency, refreshSessionAndData, beep } = useErp();
@@ -30,12 +31,10 @@ export default function BatchPricingPage() {
   const [busy, setBusy] = useState(false);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return items.filter((i) => {
-      if (categoryId !== "all" && i.categoryId !== categoryId) return false;
-      if (q && !`${i.nameAr} ${i.barcode || ""} ${i.itemNumber}`.toLowerCase().includes(q)) return false;
-      return true;
-    });
+    const q = search.trim();
+    const byCat = categoryId === "all" ? items : items.filter((i) => i.categoryId === categoryId);
+    if (!q) return byCat;
+    return searchErpItems(items, q, { categoryFilter: categoryId, topK: items.length }).results.map((h) => h.item);
   }, [items, categoryId, search]);
 
   async function applyFormula() {
