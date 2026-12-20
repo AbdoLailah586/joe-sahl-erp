@@ -5,7 +5,7 @@ import { AppShell } from "@/components/AppShell";
 import { SahlPageHeader } from "@/components/SahlPageHeader";
 import { useErp } from "@/context/ErpContext";
 import type { CachedItem } from "@/lib/client-cache";
-import { ClipboardCheck, AlertTriangle, Plus, Trash2, Download, Search } from "lucide-react";
+import { ClipboardCheck, AlertTriangle, Plus, Trash2, Download, Search, ArrowRightLeft, SlidersHorizontal, Check } from "lucide-react";
 
 interface StocktakeDraftLine {
   item: CachedItem;
@@ -19,12 +19,26 @@ export default function StocktakePage() {
   const warehouses = bootstrap?.warehouses || [];
   const showCosts = canAction("items.view_cost");
 
-  const [tab, setTab] = useState<"stocktake" | "adjustments" | "complaints">("stocktake");
+  const [tab, setTab] = useState<"stocktake" | "transfer" | "adjustments" | "complaints">("stocktake");
   const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id || "wh-main");
+  const [toWarehouseId, setToWarehouseId] = useState(warehouses[1]?.id || "");
   const [scanInput, setScanInput] = useState("");
   const [draft, setDraft] = useState<StocktakeDraftLine[]>([]);
+  const [transferScan, setTransferScan] = useState("");
+  const [transferDraft, setTransferDraft] = useState<{ item: CachedItem; quantity: number }[]>([]);
+  const [transferNotes, setTransferNotes] = useState("");
   const [notes, setNotes] = useState("");
   const [msg, setMsg] = useState("");
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const t = sp.get("tab");
+      if (t === "transfer") setTab("transfer");
+      else if (t === "adjust" || t === "adjustments") setTab("adjustments");
+      else if (t === "complaints") setTab("complaints");
+    }
+  }, []);
 
   // Adjustments & Complaints
   const [adjItemQuery, setAdjItemQuery] = useState("");
@@ -37,7 +51,8 @@ export default function StocktakePage() {
     stocktakes: Array<Record<string, unknown>>;
     adjustments: Array<Record<string, unknown>>;
     damageComplaints: Array<Record<string, unknown>>;
-  }>({ stocktakes: [], adjustments: [], damageComplaints: [] });
+    transfers?: Array<Record<string, unknown>>;
+  }>({ stocktakes: [], adjustments: [], damageComplaints: [], transfers: [] });
 
   const loadHistory = useCallback(async () => {
     const res = await fetch("/api/stocktake", { cache: "no-store" });
@@ -163,178 +178,276 @@ export default function StocktakePage() {
         .slice(0, 8)
     : [];
 
+  async function submitTransfer() {
+    if (transferDraft.length === 0) return;
+    setMsg("");
+    const res = await fetch("/api/stocktake", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "transfer",
+        fromWarehouseId: warehouseId,
+        toWarehouseId,
+        notes: transferNotes,
+        lines: transferDraft.map((d) => ({ itemId: d.item.id, quantity: d.quantity })),
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      setMsg(d.error || "فشل التحويل");
+      beep("error");
+      return;
+    }
+    beep("save");
+    setTransferDraft([]);
+    setTransferNotes("");
+    setMsg("تم تنفيذ التحويل المخزني بين المخازن بنجاح.");
+    await refreshSessionAndData(true);
+    await loadHistory();
+  }
+
+  function addToTransfer(it: CachedItem) {
+    setTransferDraft((prev) => {
+      const idx = prev.findIndex((d) => d.item.id === it.id);
+      if (idx !== -1) {
+        const copy = [...prev];
+        copy[idx] = { ...copy[idx], quantity: copy[idx].quantity + 1 };
+        return copy;
+      }
+      return [...prev, { item: it, quantity: 1 }];
+    });
+    beep("scan");
+    setTransferScan("");
+  }
+
+  const transferMatches = transferScan.trim()
+    ? items
+        .filter((i) => `${i.nameAr} ${i.barcode || ""} ${i.itemNumber}`.toLowerCase().includes(transferScan.trim().toLowerCase()))
+        .slice(0, 8)
+    : [];
+
   return (
-    <AppShell pageKey="stocktake" title="جرد المخزن والتسويات والإهلاكات">
-      <div className="space-y-3">
-        <SahlPageHeader title="جرد المخزن والتسويات والإهلاكات" onRefresh={() => void loadHistory()} />
-        {/* Tabs */}
-        <div className="flex flex-wrap gap-2">
+    <AppShell pageKey="stocktake" title="جرد المخزن والتحويل والتسويات">
+      <div className="space-y-2 text-xs">
+        <SahlPageHeader
+          title={
+            tab === "stocktake"
+              ? "جرد مخزن | جديد"
+              : tab === "transfer"
+                ? "تحويل لمخزن | جديد"
+                : tab === "adjustments"
+                  ? "تسوية مخزن | جديد"
+                  : "سجل الإهلاكات والشكاوى"
+          }
+          onRefresh={() => void loadHistory()}
+        />
+        {/* Sahl Colored Mode Tabs matching 01_home_full & 29/30/31 */}
+        <div className="flex flex-wrap gap-1.5 border-b border-[#D5D9E0] pb-2">
           {canTab("stocktake", "stocktake") && (
             <button
               onClick={() => setTab("stocktake")}
-              className={`px-4 py-2 rounded-xl text-xs font-bold ${tab === "stocktake" ? "bg-teal-700 text-white" : "bg-white border"}`}
+              className={`px-4 py-1.5 rounded-[2px] border font-extrabold flex items-center gap-1.5 transition ${
+                tab === "stocktake" ? "bg-[#028090] border-[#01616E] text-white" : "sahl-tile"
+              }`}
             >
-              جرد المخزن (استبدال الرصيد)
+              <ClipboardCheck className="w-3.5 h-3.5" />
+              <span>جرد مخزن</span>
             </button>
           )}
+          <button
+            onClick={() => setTab("transfer")}
+            className={`px-4 py-1.5 rounded-[2px] border font-extrabold flex items-center gap-1.5 transition ${
+              tab === "transfer" ? "bg-[#00A896] border-[#008274] text-white" : "sahl-tile"
+            }`}
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5" />
+            <span>تحويل لمخزن</span>
+          </button>
           {canTab("stocktake", "adjustments") && (
             <button
               onClick={() => setTab("adjustments")}
-              className={`px-4 py-2 rounded-xl text-xs font-bold ${tab === "adjustments" ? "bg-amber-600 text-white" : "bg-white border"}`}
+              className={`px-4 py-1.5 rounded-[2px] border font-extrabold flex items-center gap-1.5 transition ${
+                tab === "adjustments" ? "bg-[#02C39A] border-[#019677] text-slate-950" : "sahl-tile"
+              }`}
             >
-              تسوية المخزن ومعالجة التلفيات
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>تسوية مخزن</span>
             </button>
           )}
           {canTab("stocktake", "complaints") && (
             <button
               onClick={() => setTab("complaints")}
-              className={`px-4 py-2 rounded-xl text-xs font-bold ${tab === "complaints" ? "bg-rose-600 text-white" : "bg-white border"}`}
+              className={`px-4 py-1.5 rounded-[2px] border font-extrabold transition ${
+                tab === "complaints" ? "bg-rose-600 border-rose-700 text-white" : "sahl-tile"
+              }`}
             >
-              سجل الإهلاكات والشكاوى بالباركود
+              <span>سجل الإهلاكات والشكاوى بالباركود</span>
             </button>
           )}
         </div>
 
-        {msg && <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-2.5 rounded-xl text-xs font-bold">{msg}</div>}
+        {msg && <div className="bg-[#E8FAEE] border border-[#8AD7A4] text-[#0E6D31] px-4 py-2 rounded-[2px] font-bold">{msg}</div>}
 
         {tab === "stocktake" && (
-          <div className="space-y-4">
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3 text-xs">
-              <div className="bg-blue-50 border border-blue-200 text-blue-900 p-2.5 rounded-xl font-semibold">
-                تنبيه قاعدة سهل (فيديو 16): الجرد يعتمد الكمية الفعلية المكتوبة ويستبدل الرصيد الدفتري (ولا يجمع عليه)، ويقبل الصفر، ويحسب عمود «فرق الكمية» تلقائياً.
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className="relative md:col-span-2">
-                  <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
-                  <input
-                    type="text"
-                    value={scanInput}
-                    onChange={(e) => setScanInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && scanInput.trim()) {
-                        e.preventDefault();
-                        const exact = items.find((i) => i.barcode === scanInput.trim() || i.code === scanInput.trim());
-                        if (exact) addToStocktake(exact);
-                        else if (scanMatches[0]) addToStocktake(scanMatches[0]);
-                      }
-                    }}
-                    placeholder="امسح الباركود بمسدس السكانر أو ابحث عن الصنف للجرد..."
-                    className="w-full pr-9 pl-3 py-2 rounded-xl border border-slate-300 font-semibold"
-                  />
-                  {scanMatches.length > 0 && (
-                    <div className="absolute z-30 left-0 right-0 mt-1 bg-white border rounded-xl shadow-lg divide-y max-h-60 overflow-y-auto">
-                      {scanMatches.map((it) => (
-                        <button
-                          key={it.id}
-                          onClick={() => addToStocktake(it)}
-                          className="w-full px-3 py-2 text-right hover:bg-teal-50 flex justify-between"
-                        >
-                          <span className="font-bold">{it.nameAr}</span>
-                          <span>دفتري: {fmtQty(it.quantity)}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} className="rounded-xl border border-slate-300 px-3 py-2 font-bold">
-                  {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-                </select>
-              </div>
+          <div className="space-y-3">
+            <div className="flex flex-col lg:flex-row gap-2 items-stretch">
+              {/* Right Dock matching 29_stocktake_real.png */}
+              <aside className="lg:w-40 shrink-0 flex lg:flex-col gap-1.5">
+                <div className="bg-[#1AB353] text-white rounded-[2px] p-2.5 text-center font-black text-base">سهل</div>
+                <div className="bg-[#028090] text-white rounded-[2px] py-1.5 px-2 text-center font-black text-sm">جرد مخزن</div>
+                <button
+                  type="button"
+                  disabled={draft.length === 0}
+                  onClick={() => void submitStocktake(false)}
+                  className="bg-[#F5D23B] hover:bg-[#E7BE1E] border border-[#D8B41D] rounded-[2px] lg:h-28 px-2 py-2 flex flex-col items-center justify-center gap-1 font-black text-slate-950 disabled:opacity-50"
+                >
+                  <span className="w-8 h-8 rounded-full bg-[#00A8E8] text-white flex items-center justify-center">
+                    <Check className="w-5 h-5 stroke-[3]" />
+                  </span>
+                  <span>حفظ | جديد</span>
+                  <span className="text-[10px]">F12</span>
+                </button>
+              </aside>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-right">
-                  <thead className="bg-slate-50 border-b font-bold text-slate-600">
-                    <tr>
-                      <th className="p-2">الباركود</th>
-                      <th className="p-2">الصنف</th>
-                      <th className="p-2">الدفتري</th>
-                      <th className="p-2">الكمية المجرودة الفعلية</th>
-                      <th className="p-2">فرق الكمية</th>
-                      {showCosts && <th className="p-2">متوسط التكلفة</th>}
-                      <th className="p-2 text-center">حذف</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {draft.map((d) => {
-                      const diff = d.countedQty - d.item.quantity;
-                      return (
-                        <tr key={d.item.id}>
-                          <td className="p-2 font-mono">{d.item.barcode || "—"}</td>
-                          <td className="p-2 font-bold">{d.item.nameAr}</td>
-                          <td className="p-2">{fmtQty(d.item.quantity)}</td>
-                          <td className="p-1.5">
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={d.countedQty}
-                              onChange={(e) =>
-                                setDraft((p) =>
-                                  p.map((x) => (x.item.id === d.item.id ? { ...x, countedQty: Math.max(0, Number(e.target.value)) } : x))
-                                )
-                              }
-                              className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-center font-extrabold"
-                            />
-                          </td>
-                          <td className={`p-2 font-extrabold ${diff > 0 ? "text-emerald-700" : diff < 0 ? "text-red-600" : "text-slate-500"}`}>
-                            {diff > 0 ? `+${fmtQty(diff)}` : fmtQty(diff)}
-                          </td>
-                          {showCosts && (
-                            <td className="p-1.5">
+              <div className="flex-1 sahl-panel p-3 bg-white space-y-2.5">
+                <div className="bg-[#E0F2FE] border border-[#7DD3FC] text-sky-950 px-3 py-1.5 rounded-[2px] font-bold">
+                  تنبيه سهل: الجرد يعتمد الكمية الفعلية المكتوبة ويستبدل الرصيد الدفتري (ولا يجمع عليه)، ويقبل الصفر، ويحسب «فرق الكمية» تلقائياً.
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                  <div className="relative md:col-span-2">
+                    <input
+                      type="text"
+                      value={scanInput}
+                      onChange={(e) => setScanInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && scanInput.trim()) {
+                          e.preventDefault();
+                          const exact = items.find((i) => i.barcode === scanInput.trim() || i.code === scanInput.trim());
+                          if (exact) addToStocktake(exact);
+                          else if (scanMatches[0]) addToStocktake(scanMatches[0]);
+                        }
+                      }}
+                      placeholder="1 ابحث عن الصنف أو امسح الباركود بمسدس السكانر..."
+                      className="w-full h-9 px-3 bg-[#C84B2C] text-white placeholder:text-white/80 font-extrabold rounded-[2px] outline-none"
+                    />
+                    {scanMatches.length > 0 && (
+                      <div className="absolute z-30 left-0 right-0 mt-0.5 bg-white border border-[#BFC6D0] rounded-[2px] shadow-xl divide-y max-h-60 overflow-y-auto">
+                        {scanMatches.map((it) => (
+                          <button
+                            key={it.id}
+                            onClick={() => addToStocktake(it)}
+                            className="w-full px-3 py-2 text-right hover:bg-[#E8FAEE] flex justify-between"
+                          >
+                            <span className="font-bold">{it.nameAr}</span>
+                            <span>دفتري: {fmtQty(it.quantity)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} className="sahl-input px-3 py-1.5 font-bold">
+                    {warehouses.map((w) => <option key={w.id} value={w.id}>المخزن: {w.name}</option>)}
+                  </select>
+                </div>
+
+                <div className="overflow-x-auto border border-[#D4D8DF]">
+                  <table className="sahl-grid">
+                    <thead>
+                      <tr>
+                        <th>الباركود</th>
+                        <th>اسم الصنف</th>
+                        <th>الدفتري (المتاح)</th>
+                        <th>الكمية المجرودة الفعلية</th>
+                        <th>فرق الكمية</th>
+                        {showCosts && <th>متوسط التكلفة</th>}
+                        <th className="text-center">حذف</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {draft.map((d) => {
+                        const diff = d.countedQty - d.item.quantity;
+                        return (
+                          <tr key={d.item.id}>
+                            <td className="font-mono">{d.item.barcode || "—"}</td>
+                            <td className="font-bold">{d.item.nameAr}</td>
+                            <td>{fmtQty(d.item.quantity)}</td>
+                            <td className="p-1">
                               <input
                                 type="number"
                                 min="0"
                                 step="any"
-                                value={d.newAvgCost ?? 0}
+                                value={d.countedQty}
                                 onChange={(e) =>
                                   setDraft((p) =>
-                                    p.map((x) => (x.item.id === d.item.id ? { ...x, newAvgCost: Number(e.target.value) } : x))
+                                    p.map((x) => (x.item.id === d.item.id ? { ...x, countedQty: Math.max(0, Number(e.target.value)) } : x))
                                   )
                                 }
-                                className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-center"
+                                className="sahl-input w-24 px-2 py-1 text-center font-extrabold"
                               />
                             </td>
-                          )}
-                          <td className="p-2 text-center">
-                            <button onClick={() => setDraft((p) => p.filter((x) => x.item.id !== d.item.id))} className="text-red-600">
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {draft.length > 0 && (
-                <div className="flex flex-wrap gap-2 justify-between items-center pt-2 border-t">
-                  <input
-                    type="text"
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="ملاحظات الجرد..."
-                    className="flex-1 rounded-xl border border-slate-300 px-3 py-2"
-                  />
-                  <button onClick={() => void submitStocktake(false)} className="px-5 py-2.5 rounded-xl bg-teal-700 text-white font-bold flex items-center gap-1.5">
-                    <ClipboardCheck className="w-4 h-4" />
-                    <span>اعتماد الجرد وحفظ الفروق</span>
-                  </button>
+                            <td className={`font-extrabold ${diff > 0 ? "text-[#169F47]" : diff < 0 ? "text-red-600" : "text-slate-500"}`}>
+                              {diff > 0 ? `+${fmtQty(diff)}` : fmtQty(diff)}
+                            </td>
+                            {showCosts && (
+                              <td className="p-1">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  value={d.newAvgCost ?? 0}
+                                  onChange={(e) =>
+                                    setDraft((p) =>
+                                      p.map((x) => (x.item.id === d.item.id ? { ...x, newAvgCost: Number(e.target.value) } : x))
+                                    )
+                                  }
+                                  className="sahl-input w-24 px-2 py-1 text-center"
+                                />
+                              </td>
+                            )}
+                            <td className="text-center">
+                              <button onClick={() => setDraft((p) => p.filter((x) => x.item.id !== d.item.id))} className="text-red-600">
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {draft.length === 0 && (
+                        <tr><td colSpan={showCosts ? 7 : 6} className="p-10 text-center text-slate-400 font-bold">ابدأ بالبحث عن صنف بالإسم أو بالكود</td></tr>
+                      )}
+                    </tbody>
+                  </table>
                 </div>
-              )}
+
+                {draft.length > 0 && (
+                  <div className="bg-[#1AB353] text-white p-2 rounded-[2px] flex flex-wrap gap-2 justify-between items-center">
+                    <input
+                      type="text"
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="ملاحظات الجرد..."
+                      className="flex-1 bg-white text-slate-900 rounded-[2px] px-3 py-1.5"
+                    />
+                    <button onClick={() => void submitStocktake(false)} className="sahl-btn-yellow px-5 py-1.5 flex items-center gap-1.5">
+                      <ClipboardCheck className="w-4 h-4" />
+                      <span>اعتماد الجرد وحفظ الفروق</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Stocktake History */}
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-2 text-xs">
+            <div className="sahl-panel bg-white p-3 space-y-2 text-xs">
               <h3 className="font-extrabold text-sm">سجل فواتير الجرد السابقة</h3>
               {history.stocktakes.map((st) => (
-                <div key={String(st.id)} className="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl">
+                <div key={String(st.id)} className="flex items-center justify-between bg-[#F5F6F8] border border-[#E2E6EC] px-3 py-2 rounded-[2px]">
                   <div>
                     <strong>جرد #{String(st.stocktakeNumber)}</strong> — {fmtDateTime(String(st.stocktakeDate))} (
                     {((st.lines as unknown[]) || []).length} صنف)
                   </div>
                   <div className="flex gap-2">
-                    <button onClick={() => void exportStocktakeExcel(st)} className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-bold flex items-center gap-1">
+                    <button onClick={() => void exportStocktakeExcel(st)} className="sahl-tile px-2.5 py-1 text-[#169F47] flex items-center gap-1">
                       <Download className="w-3.5 h-3.5" /> Excel فرق الكمية
                     </button>
                     <button
@@ -352,6 +465,165 @@ export default function StocktakePage() {
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* WAREHOUSE TRANSFER TAB (matching 30_warehouse_transfer_real.png!) */}
+        {tab === "transfer" && (
+          <div className="space-y-3">
+            <div className="flex flex-col lg:flex-row gap-2 items-stretch">
+              <aside className="lg:w-40 shrink-0 flex lg:flex-col gap-1.5">
+                <div className="bg-[#1AB353] text-white rounded-[2px] p-2.5 text-center font-black text-base">سهل</div>
+                <div className="bg-[#00A896] text-white rounded-[2px] py-1.5 px-2 text-center font-black text-sm">تحويل لمخزن</div>
+                <button
+                  type="button"
+                  disabled={transferDraft.length === 0 || warehouses.length < 2}
+                  onClick={() => void submitTransfer()}
+                  className="bg-[#F5D23B] hover:bg-[#E7BE1E] border border-[#D8B41D] rounded-[2px] lg:h-28 px-2 py-2 flex flex-col items-center justify-center gap-1 font-black text-slate-950 disabled:opacity-50"
+                >
+                  <span className="w-8 h-8 rounded-full bg-[#00A8E8] text-white flex items-center justify-center">
+                    <Check className="w-5 h-5 stroke-[3]" />
+                  </span>
+                  <span>اعتماد التحويل</span>
+                </button>
+              </aside>
+
+              <div className="flex-1 sahl-panel p-3 bg-white space-y-2.5">
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={transferScan}
+                    onChange={(e) => setTransferScan(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && transferScan.trim()) {
+                        e.preventDefault();
+                        const exact = items.find((i) => i.barcode === transferScan.trim() || i.code === transferScan.trim());
+                        if (exact) addToTransfer(exact);
+                        else if (transferMatches[0]) addToTransfer(transferMatches[0]);
+                      }
+                    }}
+                    placeholder="1 ابحث عن الصنف أو امسح الباركود لإضافته إلى تحويل المخزن..."
+                    className="w-full h-9 px-3 bg-[#C84B2C] text-white placeholder:text-white/80 font-extrabold rounded-[2px] outline-none"
+                  />
+                  {transferMatches.length > 0 && (
+                    <div className="absolute z-30 left-0 right-0 mt-0.5 bg-white border border-[#BFC6D0] rounded-[2px] shadow-xl divide-y max-h-56 overflow-y-auto">
+                      {transferMatches.map((it) => (
+                        <button
+                          key={it.id}
+                          type="button"
+                          onClick={() => addToTransfer(it)}
+                          className="w-full px-3 py-2 text-right hover:bg-[#E8FAEE] flex justify-between"
+                        >
+                          <span className="font-bold">{it.nameAr}</span>
+                          <span>متاح: {fmtQty(it.quantity)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="overflow-x-auto border border-[#D4D8DF]">
+                  <table className="sahl-grid">
+                    <thead>
+                      <tr>
+                        <th>رقم الصنف</th>
+                        <th>اسم الصنف</th>
+                        <th>المتاح الكلي</th>
+                        <th>كمية التحويل</th>
+                        <th className="text-center">حذف</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {transferDraft.map((d) => (
+                        <tr key={d.item.id}>
+                          <td className="font-mono font-bold">#{d.item.itemNumber}</td>
+                          <td className="font-bold">{d.item.nameAr}</td>
+                          <td>{fmtQty(d.item.quantity)}</td>
+                          <td className="p-1">
+                            <input
+                              type="number"
+                              min="0.001"
+                              step="any"
+                              value={d.quantity}
+                              onChange={(e) =>
+                                setTransferDraft((p) =>
+                                  p.map((x) => (x.item.id === d.item.id ? { ...x, quantity: Math.max(0.001, Number(e.target.value)) } : x))
+                                )
+                              }
+                              className="sahl-input w-24 px-2 py-1 text-center font-extrabold"
+                            />
+                          </td>
+                          <td className="text-center">
+                            <button type="button" onClick={() => setTransferDraft((p) => p.filter((x) => x.item.id !== d.item.id))} className="text-red-600">
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {transferDraft.length === 0 && (
+                        <tr><td colSpan={5} className="p-10 text-center text-slate-400 font-bold">ابدأ بالبحث عن صنف بالإسم أو بالكود</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Bottom Green Strip matching 30_warehouse_transfer_real.png: المخزن + تحويل إلى */}
+                <div className="bg-[#1AB353] text-white p-2.5 rounded-[2px] flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-extrabold">المخزن (المصدر):</span>
+                    <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} className="bg-white text-slate-900 px-2.5 py-1 rounded-[2px] font-bold">
+                      {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-extrabold">تحويل إلى:</span>
+                    <select value={toWarehouseId} onChange={(e) => setToWarehouseId(e.target.value)} className="bg-white text-slate-900 px-2.5 py-1 rounded-[2px] font-bold">
+                      <option value="">-- اختر المخزن المستلم --</option>
+                      {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                    </select>
+                  </div>
+                  <input
+                    type="text"
+                    value={transferNotes}
+                    onChange={(e) => setTransferNotes(e.target.value)}
+                    placeholder="ملاحظات التحويل..."
+                    className="flex-1 min-w-[160px] bg-white text-slate-900 px-2.5 py-1 rounded-[2px]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {warehouses.length < 2 && (
+              <div className="bg-[#FDF1C6] border border-[#E6CF77] text-amber-950 p-2.5 rounded-[2px] font-bold">
+                ملاحظة: يتوفر حالياً مخزن واحد ({warehouses[0]?.name}) — يمكنك إضافة مخزن آخر من «إعداد سهل» لتنفيذ التحويلات بين الفروع والمخازن.
+              </div>
+            )}
+
+            {(history.transfers || []).length > 0 && (
+              <div className="sahl-panel bg-white p-3 space-y-2">
+                <h3 className="font-extrabold text-sm">سجل التحويلات المخزنية</h3>
+                <table className="sahl-grid">
+                  <thead>
+                    <tr>
+                      <th>التاريخ</th>
+                      <th>الصنف</th>
+                      <th>الكمية المحولة</th>
+                      <th>ملاحظات</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(history.transfers || []).map((t) => (
+                      <tr key={String(t.id)}>
+                        <td>{fmtDateTime(String(t.movementDate))}</td>
+                        <td className="font-bold">{String(t.itemName)}</td>
+                        <td className="font-extrabold text-[#00A896]">{fmtQty(Number(t.quantity))}</td>
+                        <td>{String(t.notes || "")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 

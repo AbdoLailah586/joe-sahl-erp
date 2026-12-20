@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
@@ -31,6 +31,9 @@ import {
   ScanSearch,
   Share2,
   AlertTriangle,
+  Camera,
+  Check,
+  Wand2,
 } from "lucide-react";
 
 type CardTab = "general" | "opening" | "units" | "more";
@@ -129,6 +132,19 @@ export default function ItemsPage() {
   const canQuickInline =
     isFlag("items_quick_inline_edit") &&
     (canEditName || canEditPrice || canEditQty || canEditBarcode);
+
+  const newParamHandledRef = useRef(false);
+  useEffect(() => {
+    if (newParamHandledRef.current || !bootstrap || typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("new") === "1") {
+      newParamHandledRef.current = true;
+      if (canAction("items.create")) {
+        openNewCard();
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bootstrap]);
 
   const restricted = hiddenCols("items");
   const visibleCols = viewConfig.visibleColumns.filter((c) => !restricted.has(c));
@@ -901,7 +917,7 @@ export default function ItemsPage() {
                         );
                       })}
                     </tbody>
-                    <tfoot className="sticky bottom-0">
+                    <tfoot className="sticky bottom-0 z-20 bg-[#1db954] shadow-[0_-2px_0_#138c3e]">
                       <tr>
                         <td className="text-center">{fmtNum(filtered.length)}</td>
                         {visibleCols.map((colKey) => (
@@ -1210,292 +1226,379 @@ export default function ItemsPage() {
         </div>
       )}
 
-      {/* 4-Tab Sahl Item Card Modal */}
+      {/* 4-Tab Real Sahl Vibrant Green Item Card Modal (11_item_card_general.png) */}
       {cardOpen && (
-        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-[4px] border border-[#D4D8DF] shadow-2xl max-w-2xl w-full p-4 space-y-3 text-xs">
-            <div className="flex items-center justify-between border-b pb-2">
+        <div className="no-print fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-3">
+          <div className="sahl-modal-green rounded-[3px] border border-[#0E873A] shadow-2xl max-w-3xl w-full overflow-hidden text-xs">
+            {/* Modal Title Strip */}
+            <div className="flex items-center justify-between px-4 py-2 bg-[#149F47] border-b border-[#0E873A]">
               <div className="flex items-center gap-2">
-                <h3 className="font-extrabold text-sm text-slate-900">
-                  {cardMode === "create" ? "كارت صنف جديد" : "تعديل كارت الصنف"}
+                <h3 className="font-black text-sm text-white">
+                  {cardMode === "create" ? "كارت صنف جديد" : `تعديل الصنف — ${editingOriginal?.nameAr || ""}`}
                 </h3>
                 {cardMode === "edit" && (
                   <div className="flex gap-1">
-                    <button onClick={() => navigateEdit(-1)} className="sahl-tile p-1" title="الصنف السابق">
+                    <button onClick={() => navigateEdit(-1)} className="px-1.5 py-0.5 bg-white/15 hover:bg-white/25 rounded-[2px] text-white" title="الصنف السابق">
                       <ChevronRight className="w-4 h-4" />
                     </button>
-                    <button onClick={() => navigateEdit(1)} className="sahl-tile p-1" title="الصنف اللاحق">
+                    <button onClick={() => navigateEdit(1)} className="px-1.5 py-0.5 bg-white/15 hover:bg-white/25 rounded-[2px] text-white" title="الصنف اللاحق">
                       <ChevronLeft className="w-4 h-4" />
                     </button>
                   </div>
                 )}
               </div>
-              <button onClick={() => setCardOpen(false)}><X className="w-4 h-4" /></button>
+              <button onClick={() => setCardOpen(false)} className="p-1 hover:bg-white/15 rounded-[2px] text-white">
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <div className="flex gap-1 border-b pb-2">
-              {[
-                { key: "general", label: "1. عام" },
-                { key: "opening", label: "2. الكمية الافتتاحية" },
-                { key: "units", label: "3. وحدات القياس" },
-                { key: "more", label: "4. المزيد والباركود" },
-              ].map((t) => (
-                <button
-                  key={t.key}
-                  onClick={() => setCardTab(t.key as CardTab)}
-                  className={`px-3 py-1.5 rounded-[2px] font-bold ${
-                    cardTab === t.key ? "bg-[#19B250] text-white" : "sahl-tile"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            {cardTab === "general" && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="sm:col-span-2">
-                  <label className="font-bold mb-1 flex items-center gap-1">
-                    <span>اسم الصنف *</span>
-                    {cardMode === "edit" && !canEditName && <Lock className="w-3 h-3 text-amber-600" />}
-                  </label>
-                  <input
-                    type="text"
-                    disabled={cardMode === "edit" && !canEditName}
-                    value={formNameAr}
-                    onChange={(e) => setFormNameAr(e.target.value)}
-                    placeholder="اسم الصنف..."
-                    className="sahl-input w-full px-3 py-2 font-bold disabled:bg-slate-100"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold mb-1 flex items-center gap-1">
-                    <span>التصنيف</span>
-                    {cardMode === "edit" && !canEditMeta && <Lock className="w-3 h-3 text-amber-600" />}
-                  </label>
-                  <select
-                    disabled={cardMode === "edit" && !canEditMeta}
-                    value={formCatId}
-                    onChange={(e) => setFormCatId(e.target.value)}
-                    className="sahl-input w-full px-3 py-2 disabled:bg-slate-100"
-                  >
-                    <option value="">-- بدون تصنيف --</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>{c.nameAr}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">{cardMode === "edit" ? "الكمية الحالية بالمخزن (مزامنة مع Joe Store)" : "أو إنشاء تصنيف جديد"}</label>
-                  {cardMode === "edit" ? (
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      disabled={!canEditQty}
-                      value={formCurrentQty}
-                      onChange={(e) => setFormCurrentQty(Number(e.target.value))}
-                      className="sahl-input w-full px-3 py-2 font-bold disabled:bg-slate-100"
-                    />
-                  ) : (
+            <div className="p-4 space-y-3">
+              {/* Top Section: Main Item Fields Right + Sahl Photo Box Left */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+                <div className="sm:col-span-9 space-y-2">
+                  <div>
+                    <label className="font-extrabold mb-1 flex items-center gap-1 text-white">
+                      <span>اسم الصنف *</span>
+                      {cardMode === "edit" && !canEditName && <Lock className="w-3 h-3 text-amber-200" />}
+                    </label>
                     <input
                       type="text"
-                      value={formNewCat}
-                      onChange={(e) => setFormNewCat(e.target.value)}
-                      placeholder="اكتب اسم تصنيف جديد..."
-                      className="sahl-input w-full px-3 py-2"
+                      disabled={cardMode === "edit" && !canEditName}
+                      value={formNameAr}
+                      onChange={(e) => setFormNameAr(e.target.value)}
+                      placeholder="أدخل اسم الصنف..."
+                      className="w-full px-3 py-1.5 bg-white text-slate-900 font-extrabold rounded-[2px] border border-white/70 focus:ring-2 focus:ring-[#F5D23B] outline-none disabled:bg-slate-200"
                     />
-                  )}
-                </div>
-                <div>
-                  <label className="font-bold mb-1 flex items-center gap-1">
-                    <span>سعر البيع (قطاعي)</span>
-                    {cardMode === "edit" && !canEditPrice && <Lock className="w-3 h-3 text-amber-600" />}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    disabled={cardMode === "edit" && !canEditPrice}
-                    value={formSellPrice}
-                    onChange={(e) => setFormSellPrice(Number(e.target.value))}
-                    className="sahl-input w-full px-3 py-2 font-bold disabled:bg-slate-100"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold mb-1 flex items-center gap-1">
-                    <span>أقل سعر بيع مسموح</span>
-                    {cardMode === "edit" && !canEditPrice && <Lock className="w-3 h-3 text-amber-600" />}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    disabled={cardMode === "edit" && !canEditPrice}
-                    value={formMinSell}
-                    onChange={(e) => setFormMinSell(Number(e.target.value))}
-                    className="sahl-input w-full px-3 py-2 disabled:bg-slate-100"
-                  />
-                </div>
-                {priceTiers
-                  .filter((t) => t.id !== "tier-retail")
-                  .map((t) => (
-                    <div key={t.id}>
-                      <label className="block font-bold mb-1">سعر {t.nameAr}</label>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="font-extrabold mb-1 flex items-center gap-1 text-white">
+                        <span>سعر البيع</span>
+                        {cardMode === "edit" && !canEditPrice && <Lock className="w-3 h-3 text-amber-200" />}
+                      </label>
                       <input
                         type="number"
                         min="0"
                         step="any"
                         disabled={cardMode === "edit" && !canEditPrice}
-                        value={formTierPrices[t.id] ?? 0}
-                        onChange={(e) => setFormTierPrices((p) => ({ ...p, [t.id]: Number(e.target.value) }))}
-                        className="sahl-input w-full px-3 py-2 disabled:bg-slate-100"
+                        value={formSellPrice}
+                        onChange={(e) => setFormSellPrice(Number(e.target.value))}
+                        className="w-full px-2.5 py-1.5 bg-white text-slate-900 font-black text-center rounded-[2px] outline-none disabled:bg-slate-200"
                       />
                     </div>
-                  ))}
-                {cardMode === "edit" && (
-                  <label className="sm:col-span-2 flex items-center gap-2 font-bold pt-1">
-                    <input type="checkbox" disabled={!canEditMeta} checked={formIsActive} onChange={(e) => setFormIsActive(e.target.checked)} />
-                    <span>الصنف نشط ومتاح للبيع والمزامنة بالموقع</span>
-                  </label>
-                )}
-                {cardMode === "create" && (
-                  <label className="sm:col-span-2 flex items-center gap-2 font-bold pt-1 text-[#169F47]">
-                    <input type="checkbox" checked={formPublishStore} onChange={(e) => setFormPublishStore(e.target.checked)} />
-                    <span>نشر الصنف مباشرة على متجر Joe Store أونلاين وربطه تلقائياً</span>
-                  </label>
-                )}
-              </div>
-            )}
-
-            {cardTab === "opening" && (
-              <div className="space-y-3">
-                <div className="bg-amber-50 border border-amber-300 text-amber-900 p-3 rounded-[2px] font-semibold">
-                  ملاحظة برنامج سهل: الكمية الافتتاحية وتكلفة الشراء تُسجل لأول مرة فقط؛ وفي وضع التعديل يمكنك تعديل الكمية الحالية مباشرة (إذا امتلكت الصلاحية).
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-bold mb-1">{cardMode === "edit" ? "الكمية الحالية بالمخزن" : "الكمية الافتتاحية"}</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      disabled={cardMode === "edit" && !canEditQty}
-                      value={cardMode === "edit" ? formCurrentQty : formOpeningQty}
-                      onChange={(e) =>
-                        cardMode === "edit" ? setFormCurrentQty(Number(e.target.value)) : setFormOpeningQty(Number(e.target.value))
-                      }
-                      className="sahl-input w-full px-3 py-2 font-bold disabled:bg-slate-100"
-                    />
-                  </div>
-                  {showCosts && (
                     <div>
-                      <label className="block font-bold mb-1">سعر شراء القطعة</label>
+                      <label className="font-extrabold mb-1 flex items-center gap-1 text-white">
+                        <span>أقل سعر بيع</span>
+                        {cardMode === "edit" && !canEditPrice && <Lock className="w-3 h-3 text-amber-200" />}
+                      </label>
                       <input
                         type="number"
                         min="0"
                         step="any"
-                        disabled={cardMode === "edit"}
-                        value={formOpeningCost}
-                        onChange={(e) => setFormOpeningCost(Number(e.target.value))}
-                        className="sahl-input w-full px-3 py-2 font-bold disabled:bg-slate-100"
+                        disabled={cardMode === "edit" && !canEditPrice}
+                        value={formMinSell}
+                        onChange={(e) => setFormMinSell(Number(e.target.value))}
+                        className="w-full px-2.5 py-1.5 bg-white text-slate-900 font-extrabold text-center rounded-[2px] outline-none disabled:bg-slate-200"
                       />
                     </div>
+                    <div>
+                      <label className="block font-extrabold mb-1 text-white">نسبة الخصم %</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        disabled={cardMode === "edit" && !canEditPrice}
+                        value={formDiscPct}
+                        onChange={(e) => setFormDiscPct(Number(e.target.value))}
+                        className="w-full px-2.5 py-1.5 bg-white text-slate-900 font-extrabold text-center rounded-[2px] outline-none disabled:bg-slate-200"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Sahl Camera Preview Box (left top corner of card) */}
+                <div className="sm:col-span-3 flex flex-col items-center justify-center">
+                  <div className="w-full h-24 rounded-[2px] border-2 border-white/60 bg-[#149F47] flex flex-col items-center justify-center gap-1 text-white/90">
+                    <Camera className="w-9 h-9 stroke-[1.6]" />
+                    <span className="text-[10px] font-bold">
+                      {editingOriginal ? `صنف #${editingOriginal.itemNumber}` : "صورة الصنف"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Sahl Folder Tab Strip with Sky Cyan (#00B0F0) Active Tab */}
+              <div className="flex gap-1 border-b-2 border-[#00B0F0] pt-1">
+                {[
+                  { key: "general", label: "عام" },
+                  { key: "opening", label: "الكميات الإفتتاحية" },
+                  { key: "units", label: "وحدات القياس" },
+                  { key: "more", label: "المزيد" },
+                ].map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setCardTab(t.key as CardTab)}
+                    className={`px-4 py-1.5 rounded-t-[3px] font-extrabold transition ${
+                      cardTab === t.key
+                        ? "bg-[#00B0F0] text-slate-950"
+                        : "bg-[#ECEFF3] text-slate-800 hover:bg-white"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Tab Content Panels wrapped in Inner Darker Green Sahl Group Boxes */}
+              {cardTab === "general" && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <div className="sahl-group-green rounded-[2px] p-3 space-y-2">
+                    <div className="font-extrabold text-center text-white border-b border-white/20 pb-1">تصنيفات</div>
+                    <div>
+                      <label className="font-bold mb-1 flex items-center gap-1 text-white/95">
+                        <span>التصنيف</span>
+                        {cardMode === "edit" && !canEditMeta && <Lock className="w-3 h-3 text-amber-200" />}
+                      </label>
+                      <select
+                        disabled={cardMode === "edit" && !canEditMeta}
+                        value={formCatId}
+                        onChange={(e) => setFormCatId(e.target.value)}
+                        className="w-full px-2 py-1.5 bg-white text-slate-900 rounded-[2px] font-bold disabled:bg-slate-200"
+                      >
+                        <option value="">-- بدون تصنيف --</option>
+                        {categories.map((c) => (
+                          <option key={c.id} value={c.id}>{formatCategoryLabel(c.nameAr)}</option>
+                        ))}
+                      </select>
+                    </div>
+                    {cardMode === "create" ? (
+                      <div>
+                        <label className="block font-bold mb-1 text-white/95">أو تصنيف جديد</label>
+                        <input
+                          type="text"
+                          value={formNewCat}
+                          onChange={(e) => setFormNewCat(e.target.value)}
+                          placeholder="اكتب اسماً جديداً..."
+                          className="w-full px-2 py-1.5 bg-white text-slate-900 rounded-[2px]"
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="block font-bold mb-1 text-white/95">الكمية الحالية بالمخزن</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          disabled={!canEditQty}
+                          value={formCurrentQty}
+                          onChange={(e) => setFormCurrentQty(Number(e.target.value))}
+                          className="w-full px-2 py-1.5 bg-white text-slate-900 rounded-[2px] font-black text-center disabled:bg-slate-200"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="sahl-group-green rounded-[2px] p-3 space-y-2">
+                    <div className="font-extrabold text-center text-white border-b border-white/20 pb-1">أكواد الصنف</div>
+                    <div>
+                      <label className="font-bold mb-1 flex items-center gap-1 text-white/95">
+                        <span>باركود</span>
+                        {cardMode === "edit" && !canEditBarcode && <Lock className="w-3 h-3 text-amber-200" />}
+                      </label>
+                      <div className="flex gap-1">
+                        <input
+                          type="text"
+                          disabled={cardMode === "edit" && !canEditBarcode}
+                          value={formBarcode}
+                          onChange={(e) => setFormBarcode(e.target.value)}
+                          placeholder="تلقائي أو امسح..."
+                          className="flex-1 min-w-0 px-2 py-1.5 bg-white text-slate-900 rounded-[2px] font-mono disabled:bg-slate-200"
+                        />
+                        {(cardMode === "create" || canEditBarcode) && (
+                          <button
+                            type="button"
+                            onClick={() => setFormBarcode(`200${Math.floor(100000000 + Math.random() * 899999999)}`)}
+                            title="توليد باركود تلقائي"
+                            className="px-2 bg-[#ECEFF3] hover:bg-white text-slate-800 rounded-[2px]"
+                          >
+                            <Wand2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1 text-white/95">كود الصنف ١</label>
+                      <input
+                        type="text"
+                        disabled={cardMode === "edit" && !canEditBarcode}
+                        value={formCode}
+                        onChange={(e) => setFormCode(e.target.value)}
+                        className="w-full px-2 py-1.5 bg-white text-slate-900 rounded-[2px] font-mono disabled:bg-slate-200"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="sahl-group-green rounded-[2px] p-3 space-y-2">
+                    <div className="font-extrabold text-center text-white border-b border-white/20 pb-1">عام</div>
+                    <div>
+                      <label className="block font-bold mb-1 text-white/95">أقل كمية للصنف</label>
+                      <input
+                        type="number"
+                        min="0"
+                        disabled={cardMode === "edit" && !canEditMeta}
+                        value={formReorder}
+                        onChange={(e) => setFormReorder(Number(e.target.value))}
+                        className="w-full px-2 py-1.5 bg-white text-slate-900 rounded-[2px] text-center font-bold disabled:bg-slate-200"
+                      />
+                    </div>
+                    {cardMode === "edit" && (
+                      <label className="flex items-center gap-2 font-bold text-white cursor-pointer pt-1">
+                        <input type="checkbox" disabled={!canEditMeta} checked={formIsActive} onChange={(e) => setFormIsActive(e.target.checked)} />
+                        <span>صنف نشط ومتاح</span>
+                      </label>
+                    )}
+                    {cardMode === "create" && (
+                      <label className="flex items-center gap-2 font-bold text-white cursor-pointer pt-1">
+                        <input type="checkbox" checked={formPublishStore} onChange={(e) => setFormPublishStore(e.target.checked)} />
+                        <span>نشر ومزامنة مع Joe Store</span>
+                      </label>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {cardTab === "opening" && (
+                <div className="sahl-group-green rounded-[2px] p-3 space-y-3">
+                  <div className="bg-[#FDF1C6] text-amber-950 p-2.5 rounded-[2px] font-bold">
+                    ملاحظة سهل: الكمية الإفتتاحية وتكلفة الشراء تُسجل لأول مرة فقط؛ وفي وضع التعديل يمكنك ضبط الكمية الحالية (إذا امتلكت الصلاحية).
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold mb-1 text-white">{cardMode === "edit" ? "الكمية الحالية بالمخزن" : "الكمية الافتتاحية"}</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        disabled={cardMode === "edit" && !canEditQty}
+                        value={cardMode === "edit" ? formCurrentQty : formOpeningQty}
+                        onChange={(e) =>
+                          cardMode === "edit" ? setFormCurrentQty(Number(e.target.value)) : setFormOpeningQty(Number(e.target.value))
+                        }
+                        className="w-full px-3 py-1.5 bg-white text-slate-900 rounded-[2px] font-black disabled:bg-slate-200"
+                      />
+                    </div>
+                    {showCosts && (
+                      <div>
+                        <label className="block font-bold mb-1 text-white">سعر شراء القطعة</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          disabled={cardMode === "edit"}
+                          value={formOpeningCost}
+                          onChange={(e) => setFormOpeningCost(Number(e.target.value))}
+                          className="w-full px-3 py-1.5 bg-white text-slate-900 rounded-[2px] font-black disabled:bg-slate-200"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {cardTab === "units" && (
+                <div className="sahl-group-green rounded-[2px] p-3 space-y-2">
+                  <label className="block font-bold text-white">وحدة القياس الأساسية</label>
+                  <select
+                    disabled={cardMode === "edit" && !canEditMeta}
+                    value={formUnitId}
+                    onChange={(e) => setFormUnitId(e.target.value)}
+                    className="w-full px-3 py-2 bg-white text-slate-900 rounded-[2px] font-bold disabled:bg-slate-200"
+                  >
+                    {units.map((u) => <option key={u.id} value={u.id}>{u.nameAr}</option>)}
+                  </select>
+                </div>
+              )}
+
+              {cardTab === "more" && (
+                <div className="sahl-group-green rounded-[2px] p-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {priceTiers
+                    .filter((t) => t.id !== "tier-retail")
+                    .map((t) => (
+                      <div key={t.id}>
+                        <label className="block font-bold mb-1 text-white">سعر {t.nameAr}</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          disabled={cardMode === "edit" && !canEditPrice}
+                          value={formTierPrices[t.id] ?? 0}
+                          onChange={(e) => setFormTierPrices((p) => ({ ...p, [t.id]: Number(e.target.value) }))}
+                          className="w-full px-3 py-1.5 bg-white text-slate-900 rounded-[2px] font-bold disabled:bg-slate-200"
+                        />
+                      </div>
+                    ))}
+                  <div className="sm:col-span-2">
+                    <label className="block font-bold mb-1 text-white">مواصفات الصنف</label>
+                    <textarea
+                      rows={3}
+                      disabled={cardMode === "edit" && !canEditMeta}
+                      value={formSpecs}
+                      onChange={(e) => setFormSpecs(e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white text-slate-900 rounded-[2px] disabled:bg-slate-200"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {cardMsg && (
+                <p className="text-xs font-extrabold text-slate-950 bg-[#F5D23B] px-3 py-1.5 rounded-[2px]">
+                  {cardMsg}
+                </p>
+              )}
+
+              {/* Bottom 4 Action Buttons matching 11_item_card_general.png */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/25">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void saveCard("close")}
+                    className="bg-[#F5D23B] hover:bg-[#E7BE1E] text-slate-950 font-black px-7 py-2 rounded-[2px] flex flex-col items-center leading-tight shadow-xs"
+                  >
+                    <span className="flex items-center gap-1 text-xs"><Check className="w-4 h-4 text-[#00A8E8] stroke-[3]" /> حفظ</span>
+                    <span className="text-[9px] text-slate-700 font-bold">ENTER</span>
+                  </button>
+                  {cardMode === "create" && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void saveCard("new")}
+                        className="bg-[#ECEFF3] hover:bg-white text-slate-900 font-extrabold px-5 py-2 rounded-[2px] flex flex-col items-center leading-tight"
+                      >
+                        <span className="text-xs">+ حفظ | جديد</span>
+                        <span className="text-[9px] text-slate-500 font-bold">CTRL+ENTER</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void saveCard("duplicate")}
+                        className="bg-[#ECEFF3] hover:bg-white text-slate-900 font-extrabold px-5 py-2 rounded-[2px] flex flex-col items-center leading-tight"
+                      >
+                        <span className="text-xs">+ حفظ | تكرار</span>
+                        <span className="text-[9px] text-slate-500 font-bold">ALT+ENTER</span>
+                      </button>
+                    </>
                   )}
                 </div>
-              </div>
-            )}
 
-            {cardTab === "units" && (
-              <div>
-                <label className="block font-bold mb-1">وحدة القياس الأساسية</label>
-                <select
-                  disabled={cardMode === "edit" && !canEditMeta}
-                  value={formUnitId}
-                  onChange={(e) => setFormUnitId(e.target.value)}
-                  className="sahl-input w-full px-3 py-2 disabled:bg-slate-100"
+                <button
+                  type="button"
+                  onClick={() => setCardOpen(false)}
+                  className="bg-[#E2E5EA] hover:bg-white text-slate-900 font-extrabold px-6 py-2.5 rounded-[2px]"
                 >
-                  {units.map((u) => <option key={u.id} value={u.id}>{u.nameAr}</option>)}
-                </select>
+                  تراجع
+                </button>
               </div>
-            )}
-
-            {cardTab === "more" && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold mb-1 flex items-center gap-1">
-                    <span>الباركود (Reference)</span>
-                    {cardMode === "edit" && !canEditBarcode && <Lock className="w-3 h-3 text-amber-600" />}
-                  </label>
-                  <input
-                    type="text"
-                    disabled={cardMode === "edit" && !canEditBarcode}
-                    value={formBarcode}
-                    onChange={(e) => setFormBarcode(e.target.value)}
-                    placeholder="يُترك فارغاً للتوليد التلقائي"
-                    className="sahl-input w-full px-3 py-2 font-mono disabled:bg-slate-100"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold mb-1 flex items-center gap-1">
-                    <span>كود الصنف اليدوي</span>
-                    {cardMode === "edit" && !canEditBarcode && <Lock className="w-3 h-3 text-amber-600" />}
-                  </label>
-                  <input
-                    type="text"
-                    disabled={cardMode === "edit" && !canEditBarcode}
-                    value={formCode}
-                    onChange={(e) => setFormCode(e.target.value)}
-                    className="sahl-input w-full px-3 py-2 font-mono disabled:bg-slate-100"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">حد إعادة الطلب</label>
-                  <input
-                    type="number"
-                    min="0"
-                    disabled={cardMode === "edit" && !canEditMeta}
-                    value={formReorder}
-                    onChange={(e) => setFormReorder(Number(e.target.value))}
-                    className="sahl-input w-full px-3 py-2 disabled:bg-slate-100"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">نسبة الخصم الافتراضية %</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    disabled={cardMode === "edit" && !canEditPrice}
-                    value={formDiscPct}
-                    onChange={(e) => setFormDiscPct(Number(e.target.value))}
-                    className="sahl-input w-full px-3 py-2 disabled:bg-slate-100"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block font-bold mb-1">مواصفات الصنف</label>
-                  <textarea
-                    rows={3}
-                    disabled={cardMode === "edit" && !canEditMeta}
-                    value={formSpecs}
-                    onChange={(e) => setFormSpecs(e.target.value)}
-                    className="sahl-input w-full px-3 py-2 disabled:bg-slate-100"
-                  />
-                </div>
-              </div>
-            )}
-
-            {cardMsg && <p className="text-xs font-bold text-[#169F47] bg-[#E8FAEE] px-3 py-2 rounded-[2px]">{cardMsg}</p>}
-
-            <div className="flex flex-wrap gap-2 justify-end border-t pt-3">
-              <button onClick={() => setCardOpen(false)} className="sahl-tile px-4 py-1.5">تراجع</button>
-              {cardMode === "create" && (
-                <>
-                  <button onClick={() => void saveCard("duplicate")} className="sahl-btn-yellow px-4 py-1.5">حفظ وتكرار</button>
-                  <button onClick={() => void saveCard("new")} className="sahl-tile px-4 py-1.5">حفظ وجديد</button>
-                </>
-              )}
-              <button onClick={() => void saveCard("close")} className="sahl-btn-green px-5 py-1.5">حفظ</button>
             </div>
           </div>
         </div>

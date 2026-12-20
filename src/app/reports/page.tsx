@@ -32,11 +32,13 @@ export default function ReportsPage() {
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Support deep links like /reports?tab=inventory_value
+  // Support deep links like /reports?tab=inventory_value or /reports?tab=sales
   useEffect(() => {
     if (typeof window === "undefined") return;
     const sp = new URLSearchParams(window.location.search);
-    const t = sp.get("tab") as ReportTab | null;
+    const raw = sp.get("tab");
+    const mapped = raw === "sales" ? "sales_analysis" : raw === "purchases" ? "purchase_analysis" : raw;
+    const t = mapped as ReportTab | null;
     if (t && ["daily", "sales_analysis", "purchase_analysis", "tax", "inventory_value", "pnl", "cashflow_cogs"].includes(t)) {
       setTab(t);
       setShowDirectory(false);
@@ -254,36 +256,84 @@ export default function ReportsPage() {
               </button>
             </div>
 
-            {/* 1. Daily Movement Report */}
+            {/* Loading state while report calculates */}
+            {refreshing && !data && (
+              <div className="sahl-panel bg-white p-8 text-center font-extrabold text-slate-600">
+                جاري إعداد التقرير وعرض البيانات...
+              </div>
+            )}
+
+            {/* 1. Daily Movement Report (matching 44_report_daily_real.png side-by-side summary tables!) */}
             {tab === "daily" && data && Boolean(data.summaryByType) && (
               <div className="space-y-3">
-                <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5">
-                  {[
-                    { key: "sale", label: "المبيعات" },
-                    { key: "sale_return", label: "مرتجع البيع" },
-                    { key: "purchase", label: "المشتريات" },
-                    { key: "purchase_return", label: "مرتجع الشراء" },
-                  ].map((b) => {
-                    const s = (data.summaryByType as Record<string, { count: number; total: number; cashTotal: number; creditTotal: number }>)[b.key];
-                    return (
-                      <div key={b.key} className="sahl-panel p-3 space-y-1 bg-white">
-                        <div className="font-extrabold text-slate-800">{b.label} ({s?.count || 0})</div>
-                        <div className="text-base font-black text-[#169F47]">{fmtCurrency(s?.total || 0)}</div>
-                        <div className="text-[11px] text-slate-500">نقدي: {fmtCurrency(s?.cashTotal || 0)} | آجل: {fmtCurrency(s?.creditTotal || 0)}</div>
-                      </div>
-                    );
-                  })}
-                  {Boolean(data.treasurySummary) && (
-                    <div className="bg-[#19B250] text-white border border-[#138C3E] rounded-[3px] p-3 space-y-1">
-                      <div className="font-extrabold">صافى الخزينة النهائى</div>
-                      <div className="text-base font-black">
-                        {fmtCurrency(Number((data.treasurySummary as Record<string, number>).finalBalance))}
-                      </div>
-                      <div className="text-[11px] opacity-90">
-                        صافي اليوم: {fmtCurrency(Number((data.treasurySummary as Record<string, number>).netDay))}
-                      </div>
+                <div className="border-t-2 border-[#00A8E8] pt-2">
+                  <span className="inline-block bg-[#00A8E8] text-white font-black px-5 py-1 rounded-t-[2px] mb-2">
+                    ملخص الحركة اليومية والخزينة
+                  </span>
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+                    {/* Right Table: Summary By Doc Type (عدد الفواتير | الإجمالى | نقدى | آجل) */}
+                    <div className="lg:col-span-7 sahl-panel bg-white overflow-x-auto">
+                      <table className="sahl-grid">
+                        <thead>
+                          <tr>
+                            <th className="bg-[#1AB353]! text-white!">نوع الحركة</th>
+                            <th className="bg-[#1AB353]! text-white! text-center">عدد الفواتير</th>
+                            <th className="bg-[#1AB353]! text-white!">الإجمالى</th>
+                            <th className="bg-[#1AB353]! text-white!">نقدى</th>
+                            <th className="bg-[#1AB353]! text-white!">آجل</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {[
+                            { key: "sale", label: "بيع" },
+                            { key: "sale_return", label: "مرتجع بيع" },
+                            { key: "purchase", label: "شراء" },
+                            { key: "purchase_return", label: "مرتجع شراء" },
+                          ].map((row) => {
+                            const s = (data.summaryByType as Record<string, { count: number; total: number; cashTotal: number; creditTotal: number }>)[row.key];
+                            return (
+                              <tr key={row.key} className="h-8">
+                                <td className="font-black text-slate-900">{row.label}</td>
+                                <td className="text-center font-bold">{s?.count || 0}</td>
+                                <td className="font-black text-[#169F47]">{fmtCurrency(s?.total || 0)}</td>
+                                <td className="font-bold">{fmtCurrency(s?.cashTotal || 0)}</td>
+                                <td className="font-bold text-amber-700">{fmtCurrency(s?.creditTotal || 0)}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
-                  )}
+
+                    {/* Left Table: ملخص حركة الخزينة */}
+                    {Boolean(data.treasurySummary) && (
+                      <div className="lg:col-span-5 sahl-panel bg-white overflow-hidden">
+                        <table className="sahl-grid">
+                          <thead>
+                            <tr>
+                              <th colSpan={2} className="bg-[#1AB353]! text-white! text-center">
+                                ملخص حركة الخزينة
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr className="h-8">
+                              <td className="font-bold">صافى حركة الخزينة اليوم</td>
+                              <td className="font-black text-[#169F47] text-left">
+                                {fmtCurrency(Number((data.treasurySummary as Record<string, number>).netDay))}
+                              </td>
+                            </tr>
+                            <tr className="h-8 bg-[#F5D23B]/65">
+                              <td className="font-black text-slate-950">الرصيد النهائى للخزينة</td>
+                              <td className="font-black text-slate-950 text-left text-sm">
+                                {fmtCurrency(Number((data.treasurySummary as Record<string, number>).finalBalance))}
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="sahl-panel overflow-x-auto bg-white">
@@ -317,37 +367,68 @@ export default function ReportsPage() {
               </div>
             )}
 
-            {/* 2 & 3. Sales / Purchase Analysis */}
-            {(tab === "sales_analysis" || tab === "purchase_analysis") && data && Boolean(data.rows) && (
-              <div className="sahl-panel overflow-x-auto bg-white">
-                <table className="sahl-grid">
-                  <thead>
-                    <tr>
-                      <th>البند</th>
-                      <th>الفواتير</th>
-                      <th>{tab === "purchase_analysis" ? "الكمية المشتراة" : "الكمية المباعة"}</th>
-                      <th>المرتجع</th>
-                      <th>الخصم</th>
-                      <th>{tab === "purchase_analysis" ? "صافي المشتريات" : "صافي المبيعات"}</th>
-                      {showCosts && <th>التكلفة</th>}
-                      {showCosts && tab === "sales_analysis" && <th>الربح</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {((data.rows as Array<Record<string, unknown>>) || []).map((r) => (
-                      <tr key={String(r.key)} className="h-7">
-                        <td className="font-bold">{String(r.label)}</td>
-                        <td>{String(r.invoiceCount)}</td>
-                        <td>{fmtQty(Number(r.qtySold))}</td>
-                        <td className="text-rose-700">{fmtQty(Number(r.qtyReturned))}</td>
-                        <td>{fmtCurrency(Number(r.discountTotal))}</td>
-                        <td className="font-black text-[#169F47]">{fmtCurrency(Number(r.netSales))}</td>
-                        {showCosts && <td>{fmtCurrency(Number(r.costTotal))}</td>}
-                        {showCosts && tab === "sales_analysis" && <td className="font-black text-[#15803D]">{fmtCurrency(Number(r.profitTotal))}</td>}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            {/* 2 & 3. Sales / Purchase Analysis (45_report_sales_real.png: Horizontal Dimension Tabs!) */}
+            {(tab === "sales_analysis" || tab === "purchase_analysis") && (
+              <div className="space-y-2">
+                <div className="bg-[#F5D23B] text-slate-950 px-3 py-1.5 rounded-[2px] text-center font-extrabold">
+                  حدد بُعد التحليل ثم استعرض النتائج الفورية (المخزن / الحساب / الصنف / المندوب / الكاشير / الدفع)
+                </div>
+                <div className="no-print flex flex-wrap gap-1 border-b-2 border-[#1AB353] pb-1">
+                  {[
+                    { id: "warehouse", label: "المخزن" },
+                    { id: "account", label: tab === "purchase_analysis" ? "المورد" : "الحساب" },
+                    { id: "item", label: "الصنف" },
+                    { id: "category", label: "تصنيف الصنف" },
+                    { id: "sales_rep", label: "مندوب البيع" },
+                    { id: "cashier", label: "المستخدم" },
+                    { id: "payment_mode", label: "طريقة السداد" },
+                  ].map((dim) => (
+                    <button
+                      key={dim.id}
+                      type="button"
+                      onClick={() => setGroupBy(dim.id)}
+                      className={`px-3.5 py-1.5 rounded-t-[2px] font-extrabold transition ${
+                        groupBy === dim.id
+                          ? "bg-[#1AB353] text-white"
+                          : "bg-[#EAECEF] text-slate-700 hover:bg-slate-200"
+                      }`}
+                    >
+                      {dim.label}
+                    </button>
+                  ))}
+                </div>
+                {data && Boolean(data.rows) && (
+                  <div className="sahl-panel overflow-x-auto bg-white">
+                    <table className="sahl-grid">
+                      <thead>
+                        <tr>
+                          <th>البند</th>
+                          <th>فواتير</th>
+                          <th>{tab === "purchase_analysis" ? "الكمية المشتراة" : "الكمية"}</th>
+                          <th>المرتجع</th>
+                          <th>الخصم</th>
+                          <th>{tab === "purchase_analysis" ? "صافي المشتريات" : "الإجمالي الصافي"}</th>
+                          {showCosts && <th>التكلفة</th>}
+                          {showCosts && tab === "sales_analysis" && <th>الربح</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {((data.rows as Array<Record<string, unknown>>) || []).map((r) => (
+                          <tr key={String(r.key)} className="h-7">
+                            <td className="font-bold">{String(r.label)}</td>
+                            <td>{String(r.invoiceCount)}</td>
+                            <td>{fmtQty(Number(r.qtySold))}</td>
+                            <td className="text-rose-700">{fmtQty(Number(r.qtyReturned))}</td>
+                            <td>{fmtCurrency(Number(r.discountTotal))}</td>
+                            <td className="font-black text-[#169F47]">{fmtCurrency(Number(r.netSales))}</td>
+                            {showCosts && <td>{fmtCurrency(Number(r.costTotal))}</td>}
+                            {showCosts && tab === "sales_analysis" && <td className="font-black text-[#15803D]">{fmtCurrency(Number(r.profitTotal))}</td>}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             )}
 

@@ -136,6 +136,8 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
 
   // Modals & History Navigator
   const [inquiryItem, setInquiryItem] = useState<CachedItem | null>(null);
+  const [inquiryListOpen, setInquiryListOpen] = useState(false);
+  const [inquiryFilter, setInquiryFilter] = useState("");
   const [lineMoreModal, setLineMoreModal] = useState<CartLine | null>(null);
   const [partialPayModalOpen, setPartialPayModalOpen] = useState(false);
   const [partialPaidAmount, setPartialPaidAmount] = useState<number>(0);
@@ -389,12 +391,12 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
     return balanceBefore;
   }, [selectedAccount, mode, paymentMode, balanceBefore, computed.total, partialPaidAmount]);
 
-  const modeLabels: Record<InvoiceScreenMode, { title: string; badge: string; bg: string }> = {
-    sale: { title: "فاتورة بيع", badge: "بيع", bg: "bg-[#19B250]" },
-    quote: { title: "عرض أسعار وحجز", badge: "عرض أسعار", bg: "bg-indigo-700" },
-    purchase: { title: "فاتورة مشتريات", badge: "شراء", bg: "bg-[#0F766E]" },
-    sale_return: { title: "مرتجع بيع", badge: "مرتجع بيع", bg: "bg-rose-700" },
-    purchase_return: { title: "مرتجع شراء", badge: "مرتجع شراء", bg: "bg-amber-700" },
+  const modeLabels: Record<InvoiceScreenMode, { title: string; badge: string; bg: string; border: string }> = {
+    sale: { title: "فاتورة بيع", badge: "بيع", bg: "bg-[#00C167]", border: "border-[#009950]" },
+    quote: { title: "عرض أسعار وحجز", badge: "عرض أسعار", bg: "bg-[#008E7B]", border: "border-[#006F60]" },
+    purchase: { title: "فاتورة مشتريات", badge: "شراء", bg: "bg-[#D8432E]", border: "border-[#B23220]" },
+    sale_return: { title: "مرتجع بيع", badge: "مرتجع بيع", bg: "bg-[#00A86D]", border: "border-[#008354]" },
+    purchase_return: { title: "مرتجع شراء", badge: "مرتجع شراء", bg: "bg-[#983352]", border: "border-[#78233E]" },
   };
 
   function resetForm() {
@@ -857,20 +859,27 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
       {/* Main Sahl Split Frame: Right Dock + Center Invoice Workspace */}
       <div className="no-print flex flex-col lg:flex-row gap-2 items-stretch">
         {/* RIGHT DOCK: Brand Block + Record Navigator + F12 Yellow CTA + F11 Settle Tile */}
-        <aside className="lg:w-40 shrink-0 flex lg:flex-col gap-1.5">
+        <aside className="lg:w-[164px] shrink-0 flex lg:flex-col gap-1.5">
           {/* Sahl Emerald Brand Card */}
-          <div className={`${modeLabels[mode].bg} text-white rounded-[3px] p-2.5 flex lg:flex-col items-center justify-center gap-1.5 shadow-xs`}>
-            <ShoppingCart className="w-7 h-7 stroke-[2.2]" />
-            <span className="font-black text-base tracking-wide">سهل</span>
+          <div className="bg-[#1AB353] border border-[#149643] text-white rounded-[2px] p-2.5 h-[106px] flex lg:flex-col items-center justify-center gap-1 shadow-xs">
+            <svg viewBox="0 0 64 64" className="w-12 h-12 text-white" fill="none" stroke="currentColor" strokeWidth="2.8">
+              <path d="M8 10h10l6 30h28" strokeLinecap="round" strokeLinejoin="round" />
+              <circle cx="27" cy="48" r="3.8" fill="currentColor" />
+              <rect x="30" y="10" width="11" height="11" rx="1.2" />
+              <rect x="43" y="10" width="11" height="11" rx="1.2" />
+              <rect x="30" y="23" width="11" height="11" rx="1.2" />
+              <rect x="43" y="23" width="11" height="11" rx="1.2" />
+            </svg>
+            <span className="font-black text-base tracking-wide leading-none">سهل</span>
           </div>
 
           {/* Mode Pill */}
-          <div className={`${modeLabels[mode].bg} text-white rounded-[2px] py-1.5 px-2 text-center font-black text-sm`}>
+          <div className={`${modeLabels[mode].bg} border ${modeLabels[mode].border} text-white rounded-[2px] py-2 px-2 text-center font-black text-base`}>
             {modeLabels[mode].badge}
           </div>
 
           {/* History Navigator (Search + First / Prev / Next / Last) */}
-          <div className="bg-white border border-[#D4D8DF] rounded-[2px] p-1 flex items-center justify-between gap-0.5 text-slate-700">
+          <div className="bg-white border border-[#D4D8DF] rounded-[2px] p-1 flex items-center justify-between gap-0.5 text-slate-800">
             <button
               type="button"
               onClick={() => setHistoryModalOpen(true)}
@@ -926,10 +935,10 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
             type="button"
             disabled={saving}
             onClick={() => handleSaveClick({ printAfter: true, resetAfter: true })}
-            className="sahl-btn-yellow flex-1 lg:flex-none lg:min-h-[125px] px-2 py-3 flex flex-col items-center justify-center gap-1.5 shadow-xs"
+            className="bg-[#F5D23B] hover:bg-[#E7BE1E] border border-[#D8B41D] rounded-[2px] flex-1 lg:flex-none lg:h-[136px] px-2 py-3 flex flex-col items-center justify-center gap-1.5 shadow-xs transition"
           >
-            <span className="w-10 h-10 rounded-full bg-[#26A9E0] text-white flex items-center justify-center shadow-xs">
-              <Check className="w-6 h-6 stroke-[3]" />
+            <span className="w-11 h-11 rounded-full bg-[#00A8E8] text-white flex items-center justify-center shadow-xs">
+              <Check className="w-7 h-7 stroke-[3.2]" />
             </span>
             <span className="font-black text-xs text-slate-950 text-center leading-tight">
               حفظ | طباعة | جديد
@@ -937,29 +946,30 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
             <span className="text-[11px] font-black text-slate-800">F12</span>
           </button>
 
-          {/* Payment / Settle Tile (F11) */}
-          <button
-            type="button"
-            disabled={mode === "quote"}
-            onClick={() => {
-              setCashTendered(computed.total);
-              setPartialPaidAmount(paymentMode === "credit" ? 0 : computed.total);
-              setPartialPayModalOpen(true);
-            }}
-            className="sahl-tile lg:min-h-[84px] px-2 py-2.5 flex flex-col items-center justify-center gap-1"
-          >
-            <Wallet className="w-6 h-6 text-slate-800" />
-            <span className="font-extrabold text-xs">سداد F11</span>
-          </button>
+          {/* Payment / Settle Tile (F11) — hidden on Quote just like real Sahl 25_pos_quote.png */}
+          {mode !== "quote" && (
+            <button
+              type="button"
+              onClick={() => {
+                setCashTendered(computed.total);
+                setPartialPaidAmount(paymentMode === "credit" ? 0 : computed.total);
+                setPartialPayModalOpen(true);
+              }}
+              className="sahl-tile lg:h-[136px] px-2 py-2.5 flex flex-col items-center justify-center gap-1.5"
+            >
+              <Wallet className="w-8 h-8 text-slate-800" />
+              <span className="font-extrabold text-xs">سداد F11</span>
+            </button>
+          )}
         </aside>
 
         {/* MAIN CENTER & LEFT WORKSPACE */}
         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
           {/* TOP HEADER STRIP (Barcode Entry + Qty + Price + Add + Invoice # / Green Total) */}
           <div className="sahl-panel p-2 bg-[#F5F6F8] space-y-1.5">
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-2 items-stretch">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-stretch">
               {/* Steps 1 -> 2 -> 3 -> 4 */}
-              <div className="xl:col-span-9 min-w-0">
+              <div className="lg:col-span-9 min-w-0">
                 <div className="grid grid-cols-12 gap-1.5 items-stretch">
                   {/* Step 1 Search Box (Terracotta Sahl style!) */}
                   <div className="col-span-12 md:col-span-6 flex flex-col gap-1 relative min-w-0">
@@ -972,10 +982,11 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
                             cart.find((c) => c.rowKey === selectedRowKey)?.item ||
                             searchResults[0];
                           if (target) setInquiryItem(target);
+                          else setInquiryListOpen(true);
                         }}
-                        className="sahl-btn-yellow px-2 py-0.5 text-[11px] flex items-center gap-1"
+                        className="sahl-btn-yellow px-2.5 py-0.5 text-[11px] flex items-center gap-1"
                       >
-                        <HelpCircle className="w-3 h-3" />
+                        <HelpCircle className="w-3.5 h-3.5 text-slate-900" />
                         <span>استعلام</span>
                       </button>
                       <div className="flex items-center gap-1">
@@ -1130,70 +1141,105 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
                 </div>
               </div>
 
-              {/* Left Invoice # + Giant Green Total Box (matching Screenshot 6!) */}
-              <div className="xl:col-span-3 min-w-0 flex flex-col gap-1">
+              {/* Left Invoice # + Giant Green Total Box (matching 02_pos_sale.png!) */}
+              <div className="lg:col-span-3 min-w-0 flex flex-col gap-1">
                 <div className="flex items-stretch gap-1">
-                  <div className="flex-1 bg-[#19B250] text-white px-2.5 py-1 rounded-[2px] flex items-center justify-between font-black">
+                  <div className="flex-1 bg-[#1AB353] text-white px-2.5 py-1 rounded-[2px] flex items-center justify-between font-black">
                     <span>ف رقم</span>
                     <span className="font-mono text-sm">{activeInvoiceNumberDisplay}</span>
                   </div>
-                  <div className="bg-white border border-[#CBD2DC] px-2 py-1 rounded-[2px] text-[10px] font-bold text-slate-600 flex items-center">
+                  <div className="bg-white border border-[#CBD2DC] px-2 py-1 rounded-[2px] text-[10px] font-bold text-slate-700 flex items-center">
                     {viewedHistoryInv
                       ? fmtDateTime(String(viewedHistoryInv.invoiceDate))
                       : new Date().toLocaleDateString("en-GB")}
                   </div>
                 </div>
-                <div className="flex-1 min-h-[42px] bg-[#19B250] text-white rounded-[2px] px-3 py-1 flex items-center justify-center font-black text-2xl tracking-tight shadow-inner">
+                <div className="flex-1 min-h-[54px] bg-[#1AB353] text-slate-950 rounded-[2px] px-3 py-1 flex items-center justify-center font-black text-3xl tracking-tight shadow-inner">
                   {fmtCurrency(computed.total)}
                 </div>
               </div>
             </div>
 
-            {/* Row 2 (Full Width 12-Col Strip): Account, Quick Payment Pills, Notes, Reference & Warehouse */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#E2E6EC]">
-              <div className="flex items-center gap-1 w-full sm:w-auto sm:min-w-[210px] sm:max-w-[280px]">
-                <span className="font-bold text-slate-700 whitespace-nowrap">الحساب</span>
-                <select
-                  value={accountId}
-                  onChange={(e) => handleSelectAccount(e.target.value)}
-                  className="sahl-input flex-1 min-w-0 px-2 py-1 font-bold text-xs"
-                >
-                  <option value="">-- بدون حساب (نقدي) --</option>
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({a.accountType === "supplier" ? "مورد" : "عميل"})
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => setQuickAccModal(true)}
-                  title="إضافة حساب عميل/مورد سريع"
-                  className="sahl-tile px-2 py-1 text-[#169F47] shrink-0"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                </button>
+            {/* Row 2 (02_pos_sale.png exact layout: Right stacked الحساب & ملاحظات + Left Tall 58px Payment Method Cards) */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 pt-1 border-t border-[#E2E6EC] items-stretch">
+              {/* Right half: stacked الحساب + ملاحظات + warehouse */}
+              <div className="lg:col-span-6 space-y-1 flex flex-col justify-center">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-extrabold text-slate-700 w-14 shrink-0 text-[11px]">الحساب</span>
+                  <select
+                    value={accountId}
+                    onChange={(e) => handleSelectAccount(e.target.value)}
+                    className="sahl-input flex-1 min-w-0 px-2 py-1 font-bold text-xs"
+                  >
+                    <option value="">-- بدون حساب (نقدي) --</option>
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({a.accountType === "supplier" ? "مورد" : "عميل"})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setQuickAccModal(true)}
+                    title="إضافة حساب عميل/مورد سريع"
+                    className="sahl-tile px-2 py-1 text-[#169F47] shrink-0"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                  </button>
+                  {isFlag("multi_warehouse") && (
+                    <select
+                      value={warehouseId}
+                      onChange={(e) => setWarehouseId(e.target.value)}
+                      className="sahl-input max-w-[125px] shrink-0 px-2 py-1 text-[11px] font-bold"
+                      title="المخزن"
+                    >
+                      {warehouses.map((w) => (
+                        <option key={w.id} value={w.id}>{w.name}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="font-extrabold text-slate-700 w-14 shrink-0 text-[11px]">ملاحظات</span>
+                  <input
+                    type="text"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="ملاحظة الفاتورة..."
+                    className="sahl-input flex-1 min-w-0 px-2 py-1 text-xs"
+                  />
+                  {showRefField && (
+                    <input
+                      type="text"
+                      value={referenceNo}
+                      onChange={(e) => setReferenceNo(e.target.value)}
+                      placeholder="المرجع"
+                      className="sahl-input w-24 shrink-0 px-2 py-1 text-xs font-mono"
+                    />
+                  )}
+                </div>
               </div>
 
-              {/* Quick Treasury & Cash/Credit Pills (matching Screenshot 6!) */}
+              {/* Left half: Tall 56px Sahl Vertical Payment Tabs (درج النقدية | بطاقة إئتمان | الخزينة | آجل) */}
               {mode !== "quote" && (
-                <div className="flex flex-wrap items-center gap-1">
+                <div className="lg:col-span-6 flex items-stretch gap-1">
                   <button
                     type="button"
                     onClick={() => {
                       setPaymentMode("cash");
                       if (treasuries[0]) setTreasuryId(treasuries[0].id);
                     }}
-                    className={`px-3 py-1 rounded-[2px] border font-extrabold text-xs transition ${
+                    className={`flex-1 min-h-[54px] px-2 py-1 rounded-[2px] border font-extrabold text-xs transition flex items-center justify-center text-center ${
                       paymentMode === "cash" && treasuryId === (treasuries[0]?.id || "tr-cash")
-                        ? "bg-[#26A9E0] border-[#1B90C2] text-white"
+                        ? "bg-[#00A8E8] border-[#0284C7] text-white shadow-xs"
                         : "bg-[#EAECEF] border-[#CFD4DC] text-slate-800 hover:bg-slate-200"
                     }`}
                   >
-                    نقدي
+                    {treasuries[0]?.name || "درج النقدية"}
                   </button>
 
-                  {treasuries.slice(1, 4).map((t) => (
+                  {treasuries.slice(1, 3).map((t) => (
                     <button
                       key={t.id}
                       type="button"
@@ -1201,10 +1247,10 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
                         setPaymentMode("cash");
                         setTreasuryId(t.id);
                       }}
-                      className={`px-2.5 py-1 rounded-[2px] border font-bold text-[11px] max-w-[115px] truncate transition ${
+                      className={`flex-1 min-h-[54px] px-2 py-1 rounded-[2px] border font-extrabold text-xs transition flex items-center justify-center text-center ${
                         paymentMode === "cash" && treasuryId === t.id
-                          ? "bg-[#26A9E0] border-[#1B90C2] text-white"
-                          : "bg-white border-[#CFD4DC] text-slate-800 hover:bg-slate-100"
+                          ? "bg-[#00A8E8] border-[#0284C7] text-white shadow-xs"
+                          : "bg-[#EAECEF] border-[#CFD4DC] text-slate-800 hover:bg-slate-200"
                       }`}
                       title={t.name}
                     >
@@ -1216,9 +1262,9 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
                     type="button"
                     disabled={mode === "sale" && !canAction("pos.allow_credit")}
                     onClick={() => setPaymentMode("credit")}
-                    className={`px-3 py-1 rounded-[2px] border font-extrabold text-xs transition disabled:opacity-40 ${
+                    className={`flex-1 min-h-[54px] px-2 py-1 rounded-[2px] border font-extrabold text-xs transition flex items-center justify-center text-center disabled:opacity-40 ${
                       paymentMode === "credit"
-                        ? "bg-amber-600 border-amber-700 text-white"
+                        ? "bg-amber-600 border-amber-700 text-white shadow-xs"
                         : "bg-[#EAECEF] border-[#CFD4DC] text-slate-800 hover:bg-slate-200"
                     }`}
                   >
@@ -1229,47 +1275,14 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
                     type="button"
                     onClick={() => setTreasuryPinned((v) => !v)}
                     title="تثبيت الخزينة المختارة"
-                    className={`p-1 rounded-[2px] border ${
-                      treasuryPinned ? "bg-[#26A9E0]/15 border-[#26A9E0] text-[#0E7490]" : "bg-white border-[#CBD2DC] text-slate-400"
+                    className={`px-2 rounded-[2px] border flex items-center justify-center ${
+                      treasuryPinned ? "bg-[#00A8E8]/15 border-[#00A8E8] text-[#0284C7]" : "bg-white border-[#CBD2DC] text-slate-400"
                     }`}
                   >
                     <Pin className="w-3.5 h-3.5" />
                   </button>
                 </div>
               )}
-
-              {/* Notes, Reference & Warehouse */}
-              <div className="flex items-center gap-1.5 flex-1 min-w-[200px]">
-                <span className="font-bold text-slate-700 shrink-0">ملاحظات</span>
-                <input
-                  type="text"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="ملاحظة الفاتورة..."
-                  className="sahl-input flex-1 min-w-0 px-2 py-1 text-xs"
-                />
-                {showRefField && (
-                  <input
-                    type="text"
-                    value={referenceNo}
-                    onChange={(e) => setReferenceNo(e.target.value)}
-                    placeholder="المرجع"
-                    className="sahl-input w-20 shrink-0 px-2 py-1 text-xs font-mono"
-                  />
-                )}
-                {isFlag("multi_warehouse") && (
-                  <select
-                    value={warehouseId}
-                    onChange={(e) => setWarehouseId(e.target.value)}
-                    className="sahl-input max-w-[130px] shrink-0 px-2 py-1 text-[11px] font-bold"
-                    title="المخزن"
-                  >
-                    {warehouses.map((w) => (
-                      <option key={w.id} value={w.id}>{w.name}</option>
-                    ))}
-                  </select>
-                )}
-              </div>
             </div>
 
             {selectedAccount && (
@@ -1310,7 +1323,7 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
           {/* CENTER CART GRID + LEFT LINE SHORTCUT RAIL (F5..F8 + Up/Down) */}
           <div className="flex gap-1.5 items-stretch">
             {/* Cart Data Table */}
-            <div className="flex-1 sahl-panel overflow-x-auto min-h-[300px] flex flex-col justify-between bg-white">
+            <div className="flex-1 sahl-panel overflow-x-auto min-h-[225px] flex flex-col justify-between bg-white">
               {viewConfig.viewMode === "cards" ? (
                 <div className="p-2.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                   {cart.length === 0 ? (
@@ -1774,8 +1787,8 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
             </div>
           </div>
 
-          {/* BOTTOM ACTION TASKBAR (matching Screenshot 6 bottom toolbar) */}
-          <div className="sahl-panel bg-[#F5F6F8] p-1.5 flex flex-wrap items-center justify-between gap-1.5 relative">
+          {/* BOTTOM ACTION TASKBAR (Dark Sahl Footer matching 02_pos_sale.png) */}
+          <div className="bg-[#23262B] border border-[#141619] rounded-[2px] p-1.5 flex flex-wrap items-center justify-between gap-1.5 relative">
             <div className="flex flex-wrap items-center gap-1">
               <button
                 type="button"
@@ -1864,7 +1877,7 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
             </div>
 
             <div className="flex flex-wrap items-center gap-1">
-              <span className={`px-2 py-1 rounded-[2px] text-[10px] font-bold flex items-center gap-1 ${isOffline ? "text-amber-700" : "text-[#169F47]"}`}>
+              <span className={`px-2 py-1 rounded-[2px] text-[10px] font-extrabold flex items-center gap-1 ${isOffline ? "text-amber-300" : "text-[#34EA77]"}`}>
                 {isOffline ? <WifiOff className="w-3 h-3" /> : <Wifi className="w-3 h-3" />}
                 <span>{isOffline ? "أوفلاين" : "متزامن"}</span>
               </span>
@@ -2062,43 +2075,150 @@ export function InvoiceEditor({ mode }: { mode: InvoiceScreenMode }) {
         </div>
       )}
 
-      {/* Line More Discount Modal (F7) */}
+      {/* Full Inline Item Inquiry Catalog Modal (23a_pos_inquiry.png) */}
+      {inquiryListOpen && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[3px] border-2 border-[#F5D23B] shadow-2xl max-w-4xl w-full p-4 space-y-3 text-xs max-h-[82vh] flex flex-col">
+            <div className="flex items-center justify-between border-b pb-2">
+              <h3 className="font-black text-sm text-[#1AB353] flex items-center gap-1.5">
+                <HelpCircle className="w-4 h-4 text-[#F5D23B]" />
+                <span>استعلام الأصناف (اضغط على الصنف لإضافته للفاتورة)</span>
+              </h3>
+              <button type="button" onClick={() => setInquiryListOpen(false)} className="sahl-tile px-3 py-1">
+                إغلاق
+              </button>
+            </div>
+            <input
+              type="text"
+              autoFocus
+              value={inquiryFilter}
+              onChange={(e) => setInquiryFilter(e.target.value)}
+              placeholder="تصفية سريعة بالاسم أو الكود أو الباركود..."
+              className="sahl-input w-full px-3 py-1.5 text-sm font-bold"
+            />
+            <div className="overflow-y-auto flex-1 border border-[#D4D8DF]">
+              <table className="sahl-grid">
+                <thead>
+                  <tr>
+                    <th>رقم الصنف</th>
+                    <th>اسم الصنف</th>
+                    <th>الكمية المتاحة</th>
+                    <th>سعر البيع</th>
+                    {showCosts && <th>متوسط الشراء</th>}
+                    {showCosts && <th>آخر شراء</th>}
+                    <th className="text-center">إجراء</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items
+                    .filter((i) => {
+                      const q = inquiryFilter.trim().toLowerCase();
+                      if (!q) return true;
+                      return `${i.itemNumber} ${i.nameAr} ${i.barcode || ""}`.toLowerCase().includes(q);
+                    })
+                    .slice(0, 60)
+                    .map((it) => (
+                      <tr
+                        key={it.id}
+                        onClick={() => {
+                          void pickItemFromSearch(it);
+                          setInquiryListOpen(false);
+                        }}
+                        className="cursor-pointer"
+                      >
+                        <td className="font-mono font-bold">{it.itemNumber}</td>
+                        <td className="font-extrabold">{it.nameAr}</td>
+                        <td className={`font-extrabold ${it.quantity <= 0 ? "text-rose-600" : "text-[#169F47]"}`}>
+                          {fmtQty(it.quantity)}
+                        </td>
+                        <td className="font-black text-[#169F47]">{fmtCurrency(resolveItemDefaultPrice(it))}</td>
+                        {showCosts && <td>{fmtCurrency(it.weightedAvgCost)}</td>}
+                        {showCosts && <td>{fmtCurrency(it.lastPurchasePrice || 0)}</td>}
+                        <td className="text-center">
+                          <span className="sahl-btn-yellow px-2 py-0.5 text-[10px]">اختيار</span>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Line More Discount & Serial Modal (F7 matching 24b_pos_line_more_f7.png) */}
       {lineMoreModal && (
-        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-[4px] border border-[#D4D8DF] shadow-xl max-w-sm w-full p-4 space-y-3 text-xs">
-            <div className="flex justify-between items-center border-b pb-2">
-              <h3 className="font-extrabold text-sm flex items-center gap-1"><Percent className="w-4 h-4" /> خصم على مستوى الصنف</h3>
-              <button type="button" onClick={() => setLineMoreModal(null)}><X className="w-4 h-4" /></button>
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[3px] border border-[#CFD5DE] shadow-2xl max-w-md w-full overflow-hidden text-xs">
+            <div className="flex justify-between items-center bg-[#F4F5F7] px-4 py-2 border-b border-[#D5D9E0]">
+              <h3 className="font-bold text-slate-700">المزيد عن الصنف</h3>
+              <button type="button" onClick={() => setLineMoreModal(null)}><X className="w-4 h-4 text-slate-500" /></button>
             </div>
-            <p className="font-bold text-slate-800">{lineMoreModal.item.nameAr}</p>
-            <div className="flex gap-2">
-              <select
-                value={lineMoreModal.itemDiscountType}
-                onChange={(e) => setLineMoreModal({ ...lineMoreModal, itemDiscountType: e.target.value as "fixed" | "percent" })}
-                className="sahl-input px-2.5 py-2 font-bold"
-              >
-                <option value="fixed">قيمة</option>
-                <option value="percent">نسبة %</option>
-              </select>
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={lineMoreModal.itemDiscountValue}
-                onChange={(e) => setLineMoreModal({ ...lineMoreModal, itemDiscountValue: Math.max(0, Number(e.target.value)) })}
-                className="sahl-input flex-1 px-3 py-2 font-bold"
-              />
+            <div className="p-4 space-y-3">
+              <div className="flex items-center justify-between border-b pb-2">
+                <span className="text-base font-black text-[#1AB353]">{lineMoreModal.item.nameAr}</span>
+                <span className="text-slate-500 font-bold">السعر: {fmtCurrency(lineMoreModal.unitPrice)}</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 bg-[#ECEEF1] p-3 rounded-[2px]">
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-1">أدخل نسبة الخصم %</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="any"
+                    value={lineMoreModal.itemDiscountType === "percent" ? lineMoreModal.itemDiscountValue : 0}
+                    onChange={(e) =>
+                      setLineMoreModal({
+                        ...lineMoreModal,
+                        itemDiscountType: "percent",
+                        itemDiscountValue: Math.max(0, Number(e.target.value)),
+                      })
+                    }
+                    className="sahl-input w-full px-2.5 py-1.5 text-center font-extrabold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-extrabold text-slate-700 mb-1">أو قيمة الخصم</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={lineMoreModal.itemDiscountType === "fixed" ? lineMoreModal.itemDiscountValue : 0}
+                    onChange={(e) =>
+                      setLineMoreModal({
+                        ...lineMoreModal,
+                        itemDiscountType: "fixed",
+                        itemDiscountValue: Math.max(0, Number(e.target.value)),
+                      })
+                    }
+                    className="sahl-input w-full px-2.5 py-1.5 text-center font-extrabold"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setLineMoreModal(null)}
+                  className="sahl-tile px-5 py-2 text-xs"
+                >
+                  تراجع
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCart((prev) => prev.map((r) => (r.rowKey === lineMoreModal.rowKey ? lineMoreModal : r)));
+                    setLineMoreModal(null);
+                  }}
+                  className="sahl-btn-green px-8 py-2 text-xs flex items-center gap-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>موافق</span>
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setCart((prev) => prev.map((r) => (r.rowKey === lineMoreModal.rowKey ? lineMoreModal : r)));
-                setLineMoreModal(null);
-              }}
-              className="w-full py-2 sahl-btn-green"
-            >
-              تطبيق الخصم
-            </button>
           </div>
         </div>
       )}

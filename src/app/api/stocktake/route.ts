@@ -32,12 +32,18 @@ export async function GET() {
 
   const showCosts = canViewCosts(ctx);
 
-  const [stRows, stItemRows, adjRows, dmgRows, itemRows] = await Promise.all([
+  const [stRows, stItemRows, adjRows, dmgRows, itemRows, transferRows] = await Promise.all([
     db.select().from(stocktakes).orderBy(desc(stocktakes.stocktakeDate)).limit(50),
     db.select().from(stocktakeItems),
     db.select().from(stockAdjustments).orderBy(desc(stockAdjustments.adjustmentDate)).limit(100),
     db.select().from(itemDamageComplaints).orderBy(desc(itemDamageComplaints.createdAt)).limit(100),
     db.select({ id: items.id, nameAr: items.nameAr, barcode: items.barcode }).from(items),
+    db
+      .select()
+      .from(stockLedger)
+      .where(eq(stockLedger.movementType, "transfer_out"))
+      .orderBy(desc(stockLedger.movementDate))
+      .limit(80),
   ]);
 
   const itemMap = new Map(itemRows.map((i) => [i.id, i]));
@@ -73,6 +79,11 @@ export async function GET() {
       quantity: Number(d.quantity),
       costLoss: showCosts ? Number(d.costLoss) : undefined,
     })),
+    transfers: transferRows.map((t) => ({
+      ...t,
+      itemName: itemMap.get(t.itemId)?.nameAr || t.itemId,
+      quantity: Number(t.qtyOut),
+    })),
   });
 }
 
@@ -105,6 +116,122 @@ export async function POST(req: NextRequest) {
   }
 
   if (!canPerformAction(ctx, "stocktake.approve")) return forbiddenResponse();
+
+  if (mode === "transfer") {
+    const fromWarehouseId = String(body.fromWarehouseId || warehouseId);
+    const toWarehouseId = String(body.toWarehouseId || "");
+    const tLines = Array.isArray(body.lines) ? body.lines : [];
+    if (!toWarehouseId || toWarehouseId === fromWarehouseId) {
+      return NextResponse.json({ error: "اختر مخزنين مختلفين للتحويل بينهما" }, { status: 400 });
+    }
+    if (!isWarehouseAllowed(ctx, fromWarehouseId) || !isWarehouseAllowed(ctx, toWarehouseId)) {
+      return forbiddenResponse("أحد المخازن غير مسموح لك");
+    }
+    if (tLines.length === 0) {
+      return NextResponse.json({ error: "أضف صنفاً واحداً على الأقل للتحويل" }, { status: 400 });
+    }
+
+    const trId = `wtr-${crypto.randomUUID().slice(0, 12)}`;
+    const trRef = trId.slice(-6).toUpperCase();
+    const trDate = new Date();
+    const itemIds = tLines.map((l: { itemId: string }) => String(l.itemId));
+
+    await db.transaction(async (tx) => {
+      for (const l of tLines) {
+        const itemId = String(l.itemId);
+        const qty = Math.max(0.001, Number(l.quantity || 0));
+        const itRows = await tx.select().from(items).where(eq(items.id, itemId)).limit(1);
+        const it = itRows[0];
+        if (!it) throw new Error("الصنف غير موجود");
+
+        const srcRes = await tx.execute<{ id: string; quantity: string }>(
+          sql`SELECT id, quantity FROM warehouse_stock WHERE warehouse_id = ${fromWarehouseId} AND item_id = ${itemId} FOR UPDATE`
+        );
+        const srcQty = Number(srcRes.rows[0]?.quantity ?? 0);
+        if (srcQty < qty) throw new Error(`الكمية المتاحة من "${it.nameAr}" في المخزن المصدر (${srcQty}) أقل من التحويل`);
+        const nextSrc = round2(srcQty - qty);
+        if (srcRes.rows[0]) {
+          await tx.update(warehouseStock).set({ quantity: String(nextSrc), updatedAt: new Date() }).where(eq(warehouseStock.id, srcRes.rows[0].id));
+        }
+
+        const dstRes = await tx.execute<{ id: string; quantity: string }>(
+          sql`SELECT id, quantity FROM warehouse_stock WHERE warehouse_id = ${toWarehouseId} AND item_id = ${itemId} FOR UPDATE`
+        );
+        const dstQty = Number(dstRes.rows[0]?.quantity ?? 0);
+        const nextDst = round2(dstQty + qty);
+        if (dstRes.rows[0]) {
+          await tx.update(warehouseStock).set({ quantity: String(nextDst), updatedAt: new Date() }).where(eq(warehouseStock.id, dstRes.rows[0].id));
+        } else {
+          await tx.insert(warehouseStock).values({
+            id: `ws-${toWarehouseId}-${itemId}`.slice(0, 115),
+            warehouseId: toWarehouseId,
+            itemId,
+            quantity: String(nextDst),
+            reservedQuantity: "0",
+          });
+        }
+
+        const unitCost = Number(it.weightedAvgCost || 0);
+        const noteText = String(body.notes || `تحويل من ${fromWarehouseId} إلى ${toWarehouseId}`);
+        await tx.insert(stockLedger).values([
+          {
+            id: `led-${crypto.randomUUID().slice(0, 14)}`,
+            itemId,
+            warehouseId: fromWarehouseId,
+            movementType: "transfer_out",
+            refType: "transfer",
+            refId: trId,
+            refNumber: trRef,
+            qtyIn: "0",
+            qtyOut: String(qty),
+            balanceAfter: String(nextSrc),
+            unitSellPrice: String(it.defaultSellPrice),
+            totalSell: "0",
+            unitCost: String(unitCost),
+            totalCost: String(round2(qty * unitCost)),
+            profit: "0",
+            notes: noteText,
+            movementDate: trDate,
+            createdBy: ctx.effectiveUser.id,
+          },
+          {
+            id: `led-${crypto.randomUUID().slice(0, 14)}`,
+            itemId,
+            warehouseId: toWarehouseId,
+            movementType: "transfer_in",
+            refType: "transfer",
+            refId: trId,
+            refNumber: trRef,
+            qtyIn: String(qty),
+            qtyOut: "0",
+            balanceAfter: String(nextDst),
+            unitSellPrice: String(it.defaultSellPrice),
+            totalSell: "0",
+            unitCost: String(unitCost),
+            totalCost: String(round2(qty * unitCost)),
+            profit: "0",
+            notes: noteText,
+            movementDate: trDate,
+            createdBy: ctx.effectiveUser.id,
+          },
+        ]);
+      }
+
+      await tx.insert(auditLogs).values({
+        id: `aud-${crypto.randomUUID().slice(0, 16)}`,
+        actorUserId: ctx.effectiveUser.id,
+        actorName: ctx.effectiveUser.displayName,
+        action: "warehouse_transfer",
+        entityType: "transfer",
+        entityId: trId,
+        afterJson: { fromWarehouseId, toWarehouseId, itemsCount: tLines.length },
+        ipAddress: ctx.clientIp,
+      });
+    });
+
+    await bumpCatalogEpoch();
+    return NextResponse.json({ ok: true, id: trId });
+  }
 
   if (mode === "adjustment") {
     const itemId = String(body.itemId || "");

@@ -206,37 +206,61 @@ export default function SettingsPage() {
   }
 
   return (
-    <AppShell pageKey="settings" title="الإعدادات، تفعيل الميزات، والصلاحيات الخماسية">
-      <div className="space-y-3 text-xs">
-        <SahlPageHeader title="الإعدادات، الميزات، والصلاحيات الخماسية" />
-        <div className="flex flex-wrap gap-2">
-          {canTab("settings", "user_prefs") && (
-            <button onClick={() => setTab("user_prefs")} className={`px-4 py-2 rounded-xl font-bold ${tab === "user_prefs" ? "bg-blue-700 text-white" : "bg-white border"}`}>
-              إعدادات المستخدم (فيديو 23)
+    <AppShell pageKey="settings" title="إعداد سهل والصلاحيات">
+      <div className="space-y-2 text-xs">
+        <SahlPageHeader title="إعداد سهل" />
+
+        {/* Sahl Rounded Folder Tabs matching 20_sahl_setup.png */}
+        <div className="flex flex-wrap gap-1 border-b-2 border-[#00A8E8] pb-0.5">
+          {canAction("settings.manage") && canTab("settings", "business") && (
+            <button
+              onClick={() => setTab("business")}
+              className={`px-4 py-2 rounded-t-[4px] font-extrabold transition ${
+                tab === "business" ? "bg-[#00A8E8] text-white" : "sahl-tile"
+              }`}
+            >
+              عام (المشروع والمخازن والخزائن)
             </button>
           )}
-          {canAction("settings.manage") && canTab("settings", "business") && (
-            <button onClick={() => setTab("business")} className={`px-4 py-2 rounded-xl font-bold ${tab === "business" ? "bg-blue-700 text-white" : "bg-white border"}`}>
-              إعدادات النشاط والأسعار والمخازن
+          {canTab("settings", "user_prefs") && (
+            <button
+              onClick={() => setTab("user_prefs")}
+              className={`px-4 py-2 rounded-t-[4px] font-extrabold transition ${
+                tab === "user_prefs" ? "bg-[#00A8E8] text-white" : "sahl-tile"
+              }`}
+            >
+              أخرى / إعدادات المستخدم
             </button>
           )}
           {canAction("settings.manage") && canTab("settings", "flags") && (
-            <button onClick={() => setTab("flags")} className={`px-4 py-2 rounded-xl font-bold flex items-center gap-1 ${tab === "flags" ? "bg-indigo-700 text-white" : "bg-white border"}`}>
-              <Sliders className="w-3.5 h-3.5" /> تفعيل وإلغاء تفعيل الميزات ({flags.filter((f) => f.isEnabled).length}/{flags.length})
+            <button
+              onClick={() => setTab("flags")}
+              className={`px-4 py-2 rounded-t-[4px] font-extrabold flex items-center gap-1.5 transition ${
+                tab === "flags" ? "bg-[#00A8E8] text-white" : "sahl-tile"
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>تفعيل الميزات ({flags.filter((f) => f.isEnabled).length}/{flags.length})</span>
             </button>
           )}
           {canAction("settings.manage") && canTab("settings", "rbac") && (
-            <button onClick={() => setTab("rbac")} className={`px-4 py-2 rounded-xl font-bold flex items-center gap-1 ${tab === "rbac" ? "bg-slate-900 text-white" : "bg-white border"}`}>
-              <Shield className="w-3.5 h-3.5" /> المستخدمين والصلاحيات الخماسية
+            <button
+              onClick={() => setTab("rbac")}
+              className={`px-4 py-2 rounded-t-[4px] font-extrabold flex items-center gap-1.5 transition ${
+                tab === "rbac" ? "bg-[#00A8E8] text-white" : "sahl-tile"
+              }`}
+            >
+              <Shield className="w-3.5 h-3.5" />
+              <span>كلمات السر والصلاحيات الخماسية</span>
             </button>
           )}
         </div>
 
         {/* 1. Video 23 User Settings */}
         {tab === "user_prefs" && (
-          <form onSubmit={saveUserPrefs} className="bg-white p-5 rounded-2xl border border-slate-200 max-w-xl space-y-4">
-            <h3 className="font-extrabold text-base flex items-center gap-1.5">
-              <UserCog className="w-5 h-5 text-blue-700" />
+          <form onSubmit={saveUserPrefs} className="sahl-panel bg-white p-5 max-w-xl space-y-4">
+            <h3 className="font-extrabold text-base flex items-center gap-1.5 text-[#00A8E8]">
+              <UserCog className="w-5 h-5" />
               <span>إعدادات المستخدم الحالية ({effectiveUser?.displayName})</span>
             </h3>
             <div>
@@ -244,7 +268,7 @@ export default function SettingsPage() {
               <select
                 value={userSettings.number_format}
                 onChange={(e) => setUserSettings((s) => ({ ...s, number_format: e.target.value as "en" | "ar" | "system" }))}
-                className="w-full rounded-xl border px-3 py-2 font-bold"
+                className="sahl-input w-full px-3 py-2 font-bold"
               >
                 <option value="en">أرقام إنجليزية (1234.50)</option>
                 <option value="ar">أرقام عربية (١٢٣٤.٥٠)</option>
@@ -282,72 +306,152 @@ export default function SettingsPage() {
                 min="0"
                 value={userSettings.auto_lock_minutes}
                 onChange={(e) => setUserSettings((s) => ({ ...s, auto_lock_minutes: Math.max(0, Number(e.target.value)) }))}
-                className="w-40 rounded-xl border px-3 py-2 font-bold"
+                className="sahl-input w-40 px-3 py-2 font-bold"
               />
             </div>
             <div className="border-t pt-3 space-y-2">
               <p className="font-bold text-slate-700">تغيير كلمة السر (اختياري)</p>
               <div className="grid grid-cols-2 gap-2">
-                <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="كلمة السر الحالية" className="rounded-xl border px-3 py-2" />
-                <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="كلمة السر الجديدة" className="rounded-xl border px-3 py-2" />
+                <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="كلمة السر الحالية" className="sahl-input px-3 py-2" />
+                <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="كلمة السر الجديدة" className="sahl-input px-3 py-2" />
               </div>
             </div>
-            {userMsg && <p className="text-emerald-700 font-bold">{userMsg}</p>}
-            <button type="submit" className="px-5 py-2.5 rounded-xl bg-blue-700 text-white font-bold flex items-center gap-1.5">
+            {userMsg && <p className="text-[#169F47] font-bold">{userMsg}</p>}
+            <button type="submit" className="sahl-btn-yellow px-5 py-2 flex items-center gap-1.5">
               <Save className="w-4 h-4" /> حفظ إعدادات المستخدم
             </button>
           </form>
         )}
 
-        {/* 2. Business Settings & Price Tiers / Warehouses / Treasuries */}
+        {/* 2. Sahl General Setup Grid ("عام" matching 20_sahl_setup.png: Right checklists + Left project & prices) */}
         {tab === "business" && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-6 bg-white p-4 rounded-2xl border border-slate-200 space-y-3">
-              <h3 className="font-extrabold text-sm">بيانات المحل والضرائب ومزامنة Joe Store</h3>
-              <input type="text" value={String(biz.businessName || "")} onChange={(e) => setBiz({ ...biz, businessName: e.target.value })} placeholder="اسم النشاط" className="w-full rounded-xl border px-3 py-2 font-bold" />
-              <div className="grid grid-cols-2 gap-2">
-                <input type="text" value={String(biz.businessPhone || "")} onChange={(e) => setBiz({ ...biz, businessPhone: e.target.value })} placeholder="الهاتف" className="rounded-xl border px-3 py-2" />
-                <input type="text" value={String(biz.currencySymbol || "ج.م")} onChange={(e) => setBiz({ ...biz, currencySymbol: e.target.value })} placeholder="العملة" className="rounded-xl border px-3 py-2" />
-              </div>
-              <input type="text" value={String(biz.businessAddress || "")} onChange={(e) => setBiz({ ...biz, businessAddress: e.target.value })} placeholder="العنوان" className="w-full rounded-xl border px-3 py-2" />
-              <input type="text" value={String(biz.receiptFooter || "")} onChange={(e) => setBiz({ ...biz, receiptFooter: e.target.value })} placeholder="رسالة أسفل الفاتورة" className="w-full rounded-xl border px-3 py-2" />
-              <div className="border-t pt-2 space-y-2">
-                <label className="flex items-center gap-2 font-bold">
-                  <input type="checkbox" checked={Boolean(biz.taxEnabled)} onChange={(e) => setBiz({ ...biz, taxEnabled: e.target.checked })} />
-                  <span>تفعيل ضريبة القيمة المضافة ({String(biz.defaultTaxRate || 14)}%)</span>
-                </label>
-                <label className="flex items-center gap-2 font-bold">
-                  <input type="checkbox" checked={Boolean(biz.joeStoreSyncEnabled)} onChange={(e) => setBiz({ ...biz, joeStoreSyncEnabled: e.target.checked })} />
-                  <span>تفعيل المزامنة التلقائية مع موقع Joe Store</span>
-                </label>
-                <label className="flex items-center gap-2 font-bold">
-                  <input type="checkbox" checked={Boolean(biz.joeStoreHideWhenZero)} onChange={(e) => setBiz({ ...biz, joeStoreHideWhenZero: e.target.checked })} />
-                  <span>تعطيل المنتج تلقائياً على الموقع (is_active=false) عند نفاد الكمية</span>
-                </label>
-                <label className="flex items-center gap-2 font-bold">
-                  <input type="checkbox" checked={Boolean(biz.joeStoreSyncPrices)} onChange={(e) => setBiz({ ...biz, joeStoreSyncPrices: e.target.checked })} />
-                  <span>مزامنة جميع أسعار البيع تلقائياً مع Joe Store عند أي تعديل سعر</span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <span className="font-bold">هامش الأمان للمحل (Safety Buffer):</span>
-                  <input type="number" min="0" value={Number(biz.joeStoreSafetyBuffer || 0)} onChange={(e) => setBiz({ ...biz, joeStoreSafetyBuffer: Number(e.target.value) })} className="w-20 rounded-lg border px-2 py-1 text-center font-bold" />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+            {/* Right Half: المخازن / الفروع + الخزائن / طرق السداد + قوائم الأسعار */}
+            <div className="lg:col-span-6 space-y-3">
+              {/* Warehouses checklist card */}
+              <div className="sahl-panel bg-white p-3.5 space-y-2">
+                <h3 className="font-black text-sm text-[#00A8E8]">المخازن / الفروع</h3>
+                <div className="border border-[#CFD5DE] divide-y divide-slate-100 rounded-[2px]">
+                  {warehouses.map((w, idx) => (
+                    <div
+                      key={String(w.id)}
+                      className={`px-3 py-1.5 font-extrabold flex items-center justify-between ${
+                        idx === 0 ? "bg-[#23C25B] text-white" : "bg-white text-slate-800"
+                      }`}
+                    >
+                      <span>{String(w.name)}</span>
+                      <span className="text-[10px] opacity-85">نشط ✓</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex gap-1.5">
+                  <input type="text" value={newWhName} onChange={(e) => setNewWhName(e.target.value)} placeholder="اسم المخزن / الفرع الجديد..." className="sahl-input flex-1 px-2.5 py-1.5" />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!newWhName.trim()) return;
+                      await fetch("/api/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upsertWarehouse: { name: newWhName.trim() } }) });
+                      setNewWhName("");
+                      await loadSettingsData();
+                    }}
+                    className="sahl-tile px-3 py-1.5 text-[#00A8E8]"
+                  >
+                    + جديد
+                  </button>
                 </div>
               </div>
-              {bizMsg && <p className="text-emerald-700 font-bold">{bizMsg}</p>}
-              <button onClick={() => void saveBizSettings()} className="px-5 py-2 rounded-xl bg-blue-700 text-white font-bold">حفظ الإعدادات</button>
+
+              {/* Treasuries checklist card */}
+              <div className="sahl-panel bg-white p-3.5 space-y-2">
+                <h3 className="font-black text-sm text-[#00A8E8]">الخزائن / طرق السداد</h3>
+                <div className="border border-[#CFD5DE] divide-y divide-slate-100 rounded-[2px]">
+                  {treasuries.map((t, idx) => (
+                    <div
+                      key={String(t.id)}
+                      className={`px-3 py-1.5 font-extrabold flex items-center justify-between ${
+                        idx === 0 ? "bg-[#23C25B] text-white" : "bg-white text-slate-800"
+                      }`}
+                    >
+                      <span>{String(t.name)}</span>
+                      <span className="text-[10px] opacity-85">مفعل ✓</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex gap-1.5">
+                  <input type="text" value={newTrName} onChange={(e) => setNewTrName(e.target.value)} placeholder="خزينة / طريقة سداد جديدة..." className="sahl-input flex-1 px-2.5 py-1.5" />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!newTrName.trim()) return;
+                      await fetch("/api/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upsertTreasury: { name: newTrName.trim() } }) });
+                      setNewTrName("");
+                      await loadSettingsData();
+                    }}
+                    className="sahl-tile px-3 py-1.5 text-[#00A8E8]"
+                  >
+                    + جديد
+                  </button>
+                </div>
+              </div>
             </div>
 
+            {/* Left Half: المشروع + قوائم أسعار البيع + الضرائب ومزامنة Joe Store */}
             <div className="lg:col-span-6 space-y-3">
-              {/* Price Tiers (Video 10) */}
-              <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-2">
-                <h3 className="font-extrabold text-sm">مستويات أسعار البيع (فيديو 10)</h3>
+              <div className="sahl-panel bg-white p-3.5 space-y-2.5">
+                <h3 className="font-black text-sm text-[#00A8E8]">المشروع والضرائب ومزامنة Joe Store</h3>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">اسم المشروع</label>
+                  <input type="text" value={String(biz.businessName || "")} onChange={(e) => setBiz({ ...biz, businessName: e.target.value })} placeholder="اسم النشاط" className="sahl-input w-full px-3 py-1.5 font-bold" />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-bold text-slate-600 mb-1">الهاتف / بيانات الاتصال</label>
+                    <input type="text" value={String(biz.businessPhone || "")} onChange={(e) => setBiz({ ...biz, businessPhone: e.target.value })} placeholder="الهاتف" className="sahl-input w-full px-3 py-1.5" />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-600 mb-1">العملة</label>
+                    <input type="text" value={String(biz.currencySymbol || "ج.م")} onChange={(e) => setBiz({ ...biz, currencySymbol: e.target.value })} placeholder="العملة" className="sahl-input w-full px-3 py-1.5 font-bold" />
+                  </div>
+                </div>
+                <input type="text" value={String(biz.businessAddress || "")} onChange={(e) => setBiz({ ...biz, businessAddress: e.target.value })} placeholder="العنوان (يظهر في طباعة الفواتير)" className="sahl-input w-full px-3 py-1.5" />
+                <input type="text" value={String(biz.receiptFooter || "")} onChange={(e) => setBiz({ ...biz, receiptFooter: e.target.value })} placeholder="رسالة أسفل الفاتورة" className="sahl-input w-full px-3 py-1.5" />
+
+                <div className="border-t pt-2 space-y-1.5">
+                  <label className="flex items-center gap-2 font-bold">
+                    <input type="checkbox" checked={Boolean(biz.taxEnabled)} onChange={(e) => setBiz({ ...biz, taxEnabled: e.target.checked })} />
+                    <span>تفعيل ضريبة القيمة المضافة ({String(biz.defaultTaxRate || 14)}%)</span>
+                  </label>
+                  <label className="flex items-center gap-2 font-bold">
+                    <input type="checkbox" checked={Boolean(biz.joeStoreSyncEnabled)} onChange={(e) => setBiz({ ...biz, joeStoreSyncEnabled: e.target.checked })} />
+                    <span>تفعيل المزامنة التلقائية مع موقع Joe Store</span>
+                  </label>
+                  <label className="flex items-center gap-2 font-bold">
+                    <input type="checkbox" checked={Boolean(biz.joeStoreHideWhenZero)} onChange={(e) => setBiz({ ...biz, joeStoreHideWhenZero: e.target.checked })} />
+                    <span>تعطيل المنتج تلقائياً على الموقع (is_active=false) عند نفاد الكمية</span>
+                  </label>
+                  <label className="flex items-center gap-2 font-bold">
+                    <input type="checkbox" checked={Boolean(biz.joeStoreSyncPrices)} onChange={(e) => setBiz({ ...biz, joeStoreSyncPrices: e.target.checked })} />
+                    <span>مزامنة جميع أسعار البيع تلقائياً مع Joe Store عند أي تعديل</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold">هامش الأمان للمحل (Safety Buffer):</span>
+                    <input type="number" min="0" value={Number(biz.joeStoreSafetyBuffer || 0)} onChange={(e) => setBiz({ ...biz, joeStoreSafetyBuffer: Number(e.target.value) })} className="sahl-input w-20 px-2 py-1 text-center font-bold" />
+                  </div>
+                </div>
+                {bizMsg && <p className="text-[#169F47] font-bold">{bizMsg}</p>}
+                <button onClick={() => void saveBizSettings()} className="sahl-btn-yellow px-6 py-2">حفظ إعدادات المشروع</button>
+              </div>
+
+              {/* Price Tiers */}
+              <div className="sahl-panel bg-white p-3.5 space-y-2">
+                <h3 className="font-black text-sm text-[#00A8E8]">قوائم أسعار البيع (تجزئة / جملة)</h3>
                 <div className="flex flex-wrap gap-1.5">
                   {priceTiers.map((t) => (
-                    <span key={String(t.id)} className="px-3 py-1 rounded-xl bg-blue-50 text-blue-800 font-bold">{String(t.nameAr)}</span>
+                    <span key={String(t.id)} className="px-3 py-1 rounded-[2px] bg-[#E0F2FE] border border-[#7DD3FC] text-sky-900 font-bold">{String(t.nameAr)}</span>
                   ))}
                 </div>
                 <div className="flex gap-2">
-                  <input type="text" value={newTierName} onChange={(e) => setNewTierName(e.target.value)} placeholder="إضافة مستوى سعر جديد..." className="flex-1 rounded-xl border px-3 py-1.5" />
+                  <input type="text" value={newTierName} onChange={(e) => setNewTierName(e.target.value)} placeholder="إضافة قائمة سعر جديدة..." className="sahl-input flex-1 px-3 py-1.5" />
                   <button
                     onClick={async () => {
                       if (!newTierName.trim()) return;
@@ -359,27 +463,10 @@ export default function SettingsPage() {
                       setNewTierName("");
                       await loadSettingsData();
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-blue-700 text-white font-bold"
-                  >إضافة</button>
-                </div>
-              </div>
-
-              {/* Warehouses & Treasuries */}
-              <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-2">
-                <h3 className="font-extrabold text-sm">المخازن والخزائن</h3>
-                <div className="flex flex-wrap gap-1.5">
-                  {warehouses.map((w) => <span key={String(w.id)} className="px-2.5 py-1 rounded-lg bg-slate-100 font-bold">{String(w.name)}</span>)}
-                </div>
-                <div className="flex gap-2">
-                  <input type="text" value={newWhName} onChange={(e) => setNewWhName(e.target.value)} placeholder="مخزن جديد..." className="flex-1 rounded-xl border px-3 py-1.5" />
-                  <button onClick={async () => { if (!newWhName.trim()) return; await fetch("/api/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upsertWarehouse: { name: newWhName.trim() } }) }); setNewWhName(""); await loadSettingsData(); }} className="px-3 py-1.5 rounded-xl bg-slate-800 text-white font-bold">إضافة مخزن</button>
-                </div>
-                <div className="flex flex-wrap gap-1.5 pt-2">
-                  {treasuries.map((t) => <span key={String(t.id)} className="px-2.5 py-1 rounded-lg bg-cyan-50 text-cyan-800 font-bold">{String(t.name)}</span>)}
-                </div>
-                <div className="flex gap-2">
-                  <input type="text" value={newTrName} onChange={(e) => setNewTrName(e.target.value)} placeholder="خزينة / محفظة جديدة..." className="flex-1 rounded-xl border px-3 py-1.5" />
-                  <button onClick={async () => { if (!newTrName.trim()) return; await fetch("/api/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upsertTreasury: { name: newTrName.trim() } }) }); setNewTrName(""); await loadSettingsData(); }} className="px-3 py-1.5 rounded-xl bg-cyan-700 text-white font-bold">إضافة خزينة</button>
+                    className="sahl-tile px-4 py-1.5 text-[#00A8E8]"
+                  >
+                    + إضافة
+                  </button>
                 </div>
               </div>
             </div>

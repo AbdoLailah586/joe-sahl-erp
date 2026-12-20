@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { SahlPageHeader } from "@/components/SahlPageHeader";
@@ -17,6 +17,7 @@ import {
   CalendarClock,
   Receipt,
   Package,
+  Check,
 } from "lucide-react";
 
 export default function AccountsPage() {
@@ -90,6 +91,23 @@ export default function AccountsPage() {
   useEffect(() => {
     void loadAccounts();
   }, [loadAccounts]);
+
+  const newParamHandledRef = useRef(false);
+  useEffect(() => {
+    if (newParamHandledRef.current || !bootstrap || typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("new") === "1") {
+      newParamHandledRef.current = true;
+      if (canAction("accounts.create")) {
+        openNew();
+      }
+    } else if (sp.get("view") === "statement" && accountsList.length > 0) {
+      newParamHandledRef.current = true;
+      setSelectedAccId(String(accountsList[0].id));
+      setStatementModalMode("statement");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bootstrap, accountsList]);
 
   const activeAcc = useMemo(
     () => accountsList.find((a) => String(a.id) === selectedAccId) || null,
@@ -748,91 +766,176 @@ export default function AccountsPage() {
         </div>
       )}
 
-      {/* ACCOUNT CREATE/EDIT MODAL */}
+      {/* ACCOUNT CREATE/EDIT VIBRANT GREEN SAHL MODAL (13_account_card.png) */}
       {modalOpen && (
-        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-[4px] border border-[#D4D8DF] shadow-2xl max-w-2xl w-full p-4 space-y-3 text-xs max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center border-b pb-2">
-              <h3 className="font-extrabold text-sm">{editId ? "تعديل بيانات الحساب" : "تسجيل حساب جديد"}</h3>
-              <button onClick={() => setModalOpen(false)}><X className="w-4 h-4" /></button>
+        <div className="no-print fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-3">
+          <div className="sahl-modal-green rounded-[3px] border border-[#0E873A] shadow-2xl max-w-3xl w-full overflow-hidden text-xs max-h-[92vh] flex flex-col">
+            <div className="flex justify-between items-center px-4 py-2 bg-[#149F47] border-b border-[#0E873A]">
+              <h3 className="font-black text-sm text-white">
+                {editId ? "تعديل بيانات الحساب" : "كارت حساب جديد"}
+              </h3>
+              <button onClick={() => setModalOpen(false)} className="p-1 text-white hover:bg-white/15 rounded-[2px]">
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-bold mb-1">اسم الحساب * (رقم الهاتف ينسخ تلقائياً)</label>
-                <input type="text" value={name} onChange={(e) => setName(e.target.value)} className="sahl-input w-full px-3 py-1.5 font-bold" />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">طبيعة الحساب</label>
-                <select value={accountType} onChange={(e) => setAccountType(e.target.value)} className="sahl-input w-full px-3 py-1.5 font-bold">
-                  <option value="customer">عميل</option>
-                  <option value="supplier">مورد</option>
-                  <option value="sales_rep">مندوب بيع</option>
-                  <option value="other">أخرى</option>
-                </select>
-              </div>
-              {!editId && (
-                <>
-                  <div>
-                    <label className="block font-bold mb-1">الرصيد الافتتاحي</label>
-                    <input type="number" min="0" step="any" value={openingBalance} onChange={(e) => setOpeningBalance(Number(e.target.value))} className="sahl-input w-full px-3 py-1.5 font-bold" />
+
+            <div className="p-4 space-y-3 overflow-y-auto">
+              {/* Top Row: Name + 4 Radio Type Pills (عميل | مورد | مندوب بيع | أخرى) */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                <div className="sm:col-span-6">
+                  <label className="block font-extrabold mb-1 text-white">اسم الحساب *</label>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="اكتب اسم العميل أو المورد..."
+                    className="w-full px-3 py-1.5 bg-white text-slate-900 font-extrabold rounded-[2px] outline-none focus:ring-2 focus:ring-[#F5D23B]"
+                  />
+                </div>
+                <div className="sm:col-span-6">
+                  <label className="block font-extrabold mb-1 text-white">طبيعة الحساب</label>
+                  <div className="grid grid-cols-4 gap-1 bg-[#149F47] p-1 rounded-[2px] border border-[#0E873A]">
+                    {[
+                      { id: "customer", label: "عميل" },
+                      { id: "supplier", label: "مورد" },
+                      { id: "sales_rep", label: "مندوب بيع" },
+                      { id: "other", label: "أخرى" },
+                    ].map((tp) => (
+                      <button
+                        key={tp.id}
+                        type="button"
+                        onClick={() => setAccountType(tp.id)}
+                        className={`py-1.5 rounded-[2px] font-extrabold text-[11px] transition ${
+                          accountType === tp.id
+                            ? "bg-[#F5D23B] text-slate-950 shadow-xs"
+                            : "text-white hover:bg-white/10"
+                        }`}
+                      >
+                        {tp.label}
+                      </button>
+                    ))}
                   </div>
+                </div>
+              </div>
+
+              {/* 4 Sahl Emerald Sub-Groups */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {/* Group 1: رصيد الحساب الإفتتاحى & فواتير البيع */}
+                <div className="sahl-group-green rounded-[2px] p-3 space-y-2.5">
+                  <div className="font-extrabold text-center text-white border-b border-white/20 pb-1">
+                    رصيد الحساب الإفتتاحى وفواتير البيع
+                  </div>
+                  {!editId && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block font-bold mb-1 text-white/95">الرصيد الافتتاحي</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={openingBalance}
+                          onChange={(e) => setOpeningBalance(Number(e.target.value))}
+                          className="w-full px-2.5 py-1.5 bg-white text-slate-900 rounded-[2px] font-black text-center"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold mb-1 text-white/95">نوع الرصيد</label>
+                        <select
+                          value={openingSide}
+                          onChange={(e) => setOpeningSide(e.target.value as "debit" | "credit")}
+                          className="w-full px-2 py-1.5 bg-white text-slate-900 rounded-[2px] font-bold"
+                        >
+                          <option value="debit">عليه (مدين)</option>
+                          <option value="credit">له (دائن)</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
                   <div>
-                    <label className="block font-bold mb-1">نوع الرصيد الافتتاحي</label>
-                    <select value={openingSide} onChange={(e) => setOpeningSide(e.target.value as "debit" | "credit")} className="sahl-input w-full px-3 py-1.5 font-bold">
-                      <option value="debit">عليه / مدين (لنا عنده)</option>
-                      <option value="credit">له / دائن (له عندنا)</option>
+                    <label className="block font-bold mb-1 text-white/95">سعر البيع الافتراضي للعميل</label>
+                    <select
+                      value={defaultTier}
+                      onChange={(e) => setDefaultTier(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-white text-slate-900 rounded-[2px] font-bold"
+                    >
+                      <option value="">الافتراضي (سعر البيع / قطاعي)</option>
+                      {priceTiers.map((t) => (
+                        <option key={t.id} value={t.id}>{t.nameAr}</option>
+                      ))}
                     </select>
                   </div>
-                </>
-              )}
-              <div>
-                <label className="block font-bold mb-1">الموبايل</label>
-                <input type="text" value={phone} onChange={(e) => setPhone(e.target.value)} className="sahl-input w-full px-3 py-1.5" />
+                  <div>
+                    <label className="block font-bold mb-1 text-white/95">التصنيف (منطقة / مجموعة)</label>
+                    <input
+                      type="text"
+                      value={classification}
+                      onChange={(e) => setClassification(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-white text-slate-900 rounded-[2px]"
+                    />
+                  </div>
+                </div>
+
+                {/* Group 2: بيانات الاتصال وأكواد وتصنيفات */}
+                <div className="sahl-group-green rounded-[2px] p-3 space-y-2">
+                  <div className="font-extrabold text-center text-white border-b border-white/20 pb-1">
+                    بيانات الاتصال والأكواد
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-bold mb-1 text-white/95">الموبايل</label>
+                      <input type="text" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full px-2.5 py-1.5 bg-white text-slate-900 rounded-[2px]" />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1 text-white/95">كود الحساب</label>
+                      <input type="text" value={code} onChange={(e) => setCode(e.target.value)} className="w-full px-2.5 py-1.5 bg-white text-slate-900 rounded-[2px] font-mono" />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1 text-white/95">العنوان ١</label>
+                      <input type="text" value={address1} onChange={(e) => setAddress1(e.target.value)} className="w-full px-2.5 py-1.5 bg-white text-slate-900 rounded-[2px]" />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1 text-white/95">العنوان ٢</label>
+                      <input type="text" value={address2} onChange={(e) => setAddress2(e.target.value)} className="w-full px-2.5 py-1.5 bg-white text-slate-900 rounded-[2px]" />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1 text-white/95">الرقم الضريبي</label>
+                      <input type="text" value={taxNumber} onChange={(e) => setTaxNumber(e.target.value)} className="w-full px-2.5 py-1.5 bg-white text-slate-900 rounded-[2px]" />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1 text-white/95">البريد الإلكتروني</label>
+                      <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full px-2.5 py-1.5 bg-white text-slate-900 rounded-[2px]" />
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div>
-                <label className="block font-bold mb-1">البريد الإلكتروني</label>
-                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="sahl-input w-full px-3 py-1.5" />
+
+              {/* Group 3: أخرى وملاحظات */}
+              <div className="sahl-group-green rounded-[2px] p-3 grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                <div className="sm:col-span-9">
+                  <label className="block font-bold mb-1 text-white/95">ملاحظات الحساب (تظهر مع الحسابات تحت المراجعة)</label>
+                  <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full px-2.5 py-1.5 bg-white text-slate-900 rounded-[2px]" />
+                </div>
+                <label className="sm:col-span-3 flex items-center gap-2 font-extrabold text-white cursor-pointer pt-4">
+                  <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
+                  <span>الحساب نشط</span>
+                </label>
               </div>
-              <div>
-                <label className="block font-bold mb-1">العنوان 1 (المحافظة)</label>
-                <input type="text" value={address1} onChange={(e) => setAddress1(e.target.value)} className="sahl-input w-full px-3 py-1.5" />
+
+              {formErr && <p className="bg-[#F5D23B] text-slate-950 px-3 py-1.5 rounded-[2px] font-extrabold">{formErr}</p>}
+
+              <div className="flex items-center justify-between pt-2 border-t border-white/25">
+                <button
+                  type="button"
+                  onClick={() => void saveAccount(false)}
+                  className="bg-[#F5D23B] hover:bg-[#E7BE1E] text-slate-950 font-black px-8 py-2 rounded-[2px] flex flex-col items-center leading-tight shadow-xs"
+                >
+                  <span className="flex items-center gap-1 text-xs"><Check className="w-4 h-4 text-[#00A8E8] stroke-[3]" /> حفظ</span>
+                  <span className="text-[9px] text-slate-700 font-bold">ENTER</span>
+                </button>
+                <button type="button" onClick={() => setModalOpen(false)} className="bg-[#E2E5EA] hover:bg-white text-slate-900 font-extrabold px-6 py-2.5 rounded-[2px]">
+                  تراجع
+                </button>
               </div>
-              <div>
-                <label className="block font-bold mb-1">العنوان 2 / الرمز البريدي</label>
-                <input type="text" value={address2} onChange={(e) => setAddress2(e.target.value)} className="sahl-input w-full px-3 py-1.5" />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">التصنيف (منطقة / أهمية)</label>
-                <input type="text" value={classification} onChange={(e) => setClassification(e.target.value)} className="sahl-input w-full px-3 py-1.5" />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">كود الحساب اليدوي</label>
-                <input type="text" value={code} onChange={(e) => setCode(e.target.value)} className="sahl-input w-full px-3 py-1.5 font-mono" />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">الرقم الضريبي</label>
-                <input type="text" value={taxNumber} onChange={(e) => setTaxNumber(e.target.value)} className="sahl-input w-full px-3 py-1.5" />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">سعر البيع الافتراضي</label>
-                <select value={defaultTier} onChange={(e) => setDefaultTier(e.target.value)} className="sahl-input w-full px-3 py-1.5">
-                  <option value="">الافتراضي (قطاعي)</option>
-                  {priceTiers.map((t) => <option key={t.id} value={t.id}>{t.nameAr}</option>)}
-                </select>
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block font-bold mb-1">ملاحظات ثابتة على الحساب (تظهر مع الحسابات تحت المراجعة)</label>
-                <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} className="sahl-input w-full px-3 py-1.5" />
-              </div>
-              <label className="flex items-center gap-2 font-bold">
-                <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
-                <span>الحساب نشط</span>
-              </label>
-            </div>
-            {formErr && <p className="text-red-600 font-bold">{formErr}</p>}
-            <div className="flex justify-end gap-2 border-t pt-2">
-              <button onClick={() => setModalOpen(false)} className="sahl-tile px-4 py-1.5">إلغاء</button>
-              <button onClick={() => void saveAccount(false)} className="sahl-btn-green px-5 py-1.5">حفظ الحساب</button>
             </div>
           </div>
         </div>

@@ -81,17 +81,27 @@ export default function TreasuryPage() {
   // Breakdown Analytics Modal ("تحليل المصروفات" / "تحليل المقبوضات")
   const [analysisModalKind, setAnalysisModalKind] = useState<"payment" | "receipt" | null>(null);
 
-  // Sync URL params when navigated from Accounts screen (قبض / صرف على حساب)
+  // Sync URL params when navigated from Home Metro tiles or Accounts screen
   useEffect(() => {
     if (typeof window === "undefined") return;
     const sp = new URLSearchParams(window.location.search);
     const vType = sp.get("voucherType");
+    const newKind = sp.get("new");
+    const viewKind = sp.get("view");
     const accId = sp.get("accountId");
     if (vType === "receipt" || vType === "payment") {
       setVoucherType(vType);
       setTargetKind("account");
       if (accId) setVAccountId(accId);
       setVoucherModalOpen(true);
+    } else if (newKind === "receipt" || newKind === "expense") {
+      setVoucherType(newKind === "receipt" ? "receipt" : "payment");
+      setTargetKind("account");
+      setVoucherModalOpen(true);
+    } else if (viewKind === "transfer") {
+      setTransferModalOpen(true);
+    } else if (viewKind === "daily") {
+      setTab("transactions");
     }
   }, []);
 
@@ -703,103 +713,164 @@ export default function TreasuryPage() {
         </div>
       </div>
 
-      {/* VOUCHER MODAL (Receipt / Payment) */}
+      {/* REAL SAHL DEDICATED RECEIPT / EXPENSE VOUCHER SCREEN MODAL (15_voucher_receipt & 28_voucher_expense) */}
       {voucherModalOpen && (
-        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <form onSubmit={submitVoucher} className="bg-white rounded-[4px] border border-[#D4D8DF] shadow-2xl max-w-lg w-full p-4 space-y-3 text-xs">
-            <div className="flex justify-between items-center border-b pb-2">
-              <h3 className="font-extrabold text-sm">مستند {voucherType === "receipt" ? "قبض (وارد)" : "صرف (منصرف)"}</h3>
-              <button type="button" onClick={() => setVoucherModalOpen(false)}><X className="w-4 h-4" /></button>
-            </div>
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setVoucherType("receipt")}
-                className={`flex-1 py-2 rounded-[3px] font-bold flex items-center justify-center gap-1 ${
-                  voucherType === "receipt" ? "bg-[#19B250] text-white" : "sahl-tile"
-                }`}
-              >
-                <ArrowDownCircle className="w-4 h-4" /> مستند قبض (وارد)
-              </button>
-              <button
-                type="button"
-                onClick={() => setVoucherType("payment")}
-                className={`flex-1 py-2 rounded-[3px] font-bold flex items-center justify-center gap-1 ${
-                  voucherType === "payment" ? "bg-rose-600 text-white" : "sahl-tile"
-                }`}
-              >
-                <ArrowUpCircle className="w-4 h-4" /> مستند صرف (منصرف)
-              </button>
-            </div>
-
-            <div className="flex gap-2">
-              <label className="flex-1 flex items-center gap-1.5 bg-[#F5F6F8] border border-[#D4D8DF] px-3 py-2 rounded-[2px] cursor-pointer font-bold">
-                <input type="radio" checked={targetKind === "account"} onChange={() => setTargetKind("account")} />
-                <span>على حساب (عميل / مورد)</span>
-              </label>
-              <label className="flex-1 flex items-center gap-1.5 bg-[#F5F6F8] border border-[#D4D8DF] px-3 py-2 rounded-[2px] cursor-pointer font-bold">
-                <input type="radio" checked={targetKind === "category"} onChange={() => setTargetKind("category")} />
-                <span>على بند (إيراد / مصروف)</span>
-              </label>
-            </div>
-
-            {targetKind === "account" ? (
-              <div>
-                <label className="block font-bold mb-1">اختر الحساب</label>
-                <select value={vAccountId} onChange={(e) => setVAccountId(e.target.value)} required className="sahl-input w-full px-3 py-2">
-                  <option value="">-- اختر عميل أو مورد --</option>
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>{a.name} (رصيد: {fmtCurrency(a.currentBalance)})</option>
-                  ))}
-                </select>
+        <div className="no-print fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-3">
+          <form onSubmit={submitVoucher} className="bg-[#F4F5F7] rounded-[3px] border border-[#CFD5DE] shadow-2xl max-w-4xl w-full overflow-hidden text-xs">
+            <div className="flex flex-col md:flex-row">
+              {/* Right Sahl Dock inside Voucher (Matching 15_voucher_receipt.png) */}
+              <div className="md:w-40 bg-white border-l border-[#D4D8DF] p-2 flex md:flex-col gap-1.5 shrink-0">
+                <div className="bg-[#1AB353] text-white rounded-[2px] p-2 text-center font-black text-base">سهل</div>
+                <button
+                  type="button"
+                  onClick={() => setVoucherType(voucherType === "receipt" ? "payment" : "receipt")}
+                  className={`py-2 px-2 rounded-[2px] text-white font-black text-sm transition ${
+                    voucherType === "receipt" ? "bg-[#30D276]" : "bg-[#FF6F6F]"
+                  }`}
+                >
+                  {voucherType === "receipt" ? "قبض" : "صرف"}
+                </button>
+                <button
+                  type="submit"
+                  className="bg-[#F5D23B] hover:bg-[#E7BE1E] border border-[#D8B41D] rounded-[2px] flex-1 md:flex-none md:h-28 p-2 flex flex-col items-center justify-center gap-1 font-black text-slate-950"
+                >
+                  <span className="w-8 h-8 rounded-full bg-[#00A8E8] text-white flex items-center justify-center text-base">✓</span>
+                  <span>حفظ | إغلاق</span>
+                  <span className="text-[10px] text-slate-700">ENTER / F12</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVoucherModalOpen(false)}
+                  className="sahl-tile py-2 px-2 text-center"
+                >
+                  تراجع
+                </button>
               </div>
-            ) : (
-              <div className="space-y-2">
+
+              {/* Left Main Voucher Fields */}
+              <div className="flex-1 p-4 bg-white space-y-3">
+                <div className="flex items-center justify-between border-b pb-2">
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setVoucherType("receipt")}
+                      className={`px-4 py-1.5 rounded-[2px] font-extrabold flex items-center gap-1 ${
+                        voucherType === "receipt" ? "bg-[#30D276] text-white" : "sahl-tile"
+                      }`}
+                    >
+                      <ArrowDownCircle className="w-3.5 h-3.5" /> قبض (وارد)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVoucherType("payment")}
+                      className={`px-4 py-1.5 rounded-[2px] font-extrabold flex items-center gap-1 ${
+                        voucherType === "payment" ? "bg-[#FF6F6F] text-white" : "sahl-tile"
+                      }`}
+                    >
+                      <ArrowUpCircle className="w-3.5 h-3.5" /> صرف (منصرف)
+                    </button>
+                  </div>
+                  <button type="button" onClick={() => setVoucherModalOpen(false)}><X className="w-4 h-4 text-slate-500" /></button>
+                </div>
+
+                {/* Amount Top Field + Kind Toggle */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                  <div className="sm:col-span-5">
+                    <label className="block font-extrabold text-slate-700 mb-1">المبلغ *</label>
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="any"
+                      required
+                      autoFocus
+                      value={vAmount || ""}
+                      onChange={(e) => setVAmount(Number(e.target.value))}
+                      placeholder="0.00"
+                      className="sahl-input w-full px-3 py-2 text-xl font-black text-center border-2 border-[#00A8E8]"
+                    />
+                  </div>
+                  <div className="sm:col-span-7 space-y-1">
+                    <label className="block font-extrabold text-slate-700">توجيه السند</label>
+                    <div className="flex gap-2">
+                      <label className="flex-1 flex items-center gap-1.5 bg-[#F4F5F7] border border-[#CFD5DE] px-3 py-2 rounded-[2px] cursor-pointer font-bold">
+                        <input type="radio" checked={targetKind === "account"} onChange={() => setTargetKind("account")} />
+                        <span>الحساب (عميل / مورد)</span>
+                      </label>
+                      <label className="flex-1 flex items-center gap-1.5 bg-[#F4F5F7] border border-[#CFD5DE] px-3 py-2 rounded-[2px] cursor-pointer font-bold">
+                        <input type="radio" checked={targetKind === "category"} onChange={() => setTargetKind("category")} />
+                        <span>{voucherType === "receipt" ? "بند الإيراد" : "بند المصروف"}</span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                {targetKind === "account" ? (
+                  <div>
+                    <label className="block font-bold mb-1">الحساب</label>
+                    <select value={vAccountId} onChange={(e) => setVAccountId(e.target.value)} required className="sahl-input w-full px-3 py-2 font-bold">
+                      <option value="">-- اختر عميل أو مورد --</option>
+                      {accounts.map((a) => (
+                        <option key={a.id} value={a.id}>{a.name} (رصيد: {fmtCurrency(a.currentBalance)})</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="space-y-2 bg-[#F8FAFC] p-2.5 border border-[#E2E6EC] rounded-[2px]">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block font-bold mb-1">{voucherType === "receipt" ? "بند الإيراد" : "بند المصروف"}</label>
+                        <select value={vCategoryId} onChange={(e) => setVCategoryId(e.target.value)} className="sahl-input w-full px-3 py-1.5">
+                          <option value="">-- اختر بند أو اكتب جديداً --</option>
+                          {data.expenseCategories
+                            .filter((c) => (voucherType === "receipt" ? c.kind === "revenue" : c.kind === "expense"))
+                            .map((c) => <option key={String(c.id)} value={String(c.id)}>{String(c.name)}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-bold mb-1">تصنيف البند</label>
+                        <select value={costGroup} onChange={(e) => setCostGroup(e.target.value)} className="sahl-input w-full px-2 py-1.5">
+                          <option value="operating">تشغيلي (إيجار/كهرباء)</option>
+                          <option value="shipping">شحن ونقل بضاعة</option>
+                          <option value="sponsor">دعاية و Sponsor</option>
+                          <option value="admin">إداري</option>
+                          <option value="other_income">إيراد خدمة/صيانة</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input type="text" value={newCatName} onChange={(e) => setNewCatName(e.target.value)} placeholder="مثال: إيجارات، صيانة، كهرباء، شحن..." className="sahl-input px-3 py-1.5" />
+                      <select value={vLinkedItemId} onChange={(e) => setVLinkedItemId(e.target.value)} className="sahl-input px-3 py-1.5">
+                        <option value="">-- مصروف عام (أو تحميل على صنف) --</option>
+                        {items.slice(0, 200).map((it) => <option key={it.id} value={it.id}>{it.nameAr}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                )}
+
                 <div>
-                  <label className="block font-bold mb-1">اختر البند المسجل</label>
-                  <select value={vCategoryId} onChange={(e) => setVCategoryId(e.target.value)} className="sahl-input w-full px-3 py-2">
-                    <option value="">-- اختر بند --</option>
-                    {data.expenseCategories
-                      .filter((c) => (voucherType === "receipt" ? c.kind === "revenue" : c.kind === "expense"))
-                      .map((c) => <option key={String(c.id)} value={String(c.id)}>{String(c.name)}</option>)}
-                  </select>
+                  <label className="block font-bold mb-1">ملاحظات</label>
+                  <input type="text" value={vNotes} onChange={(e) => setVNotes(e.target.value)} placeholder="ملاحظة السند..." className="sahl-input w-full px-3 py-1.5" />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input type="text" value={newCatName} onChange={(e) => setNewCatName(e.target.value)} placeholder="أو اكتب اسم بند جديد..." className="sahl-input px-3 py-2" />
-                  <select value={costGroup} onChange={(e) => setCostGroup(e.target.value)} className="sahl-input px-2 py-2">
-                    <option value="operating">تشغيلي (إيجار/كهرباء)</option>
-                    <option value="shipping">شحن ونقل بضاعة</option>
-                    <option value="sponsor">دعاية و Sponsor</option>
-                    <option value="admin">إداري</option>
-                    <option value="other_income">إيراد خدمة/صيانة</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">تحميل المصروف على صنف محدد (اختياري للسبونسر/الشحن)</label>
-                  <select value={vLinkedItemId} onChange={(e) => setVLinkedItemId(e.target.value)} className="sahl-input w-full px-3 py-2">
-                    <option value="">-- مصروف عام على المحل --</option>
-                    {items.slice(0, 200).map((it) => <option key={it.id} value={it.id}>{it.nameAr}</option>)}
-                  </select>
-                </div>
-              </div>
-            )}
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block font-bold mb-1">المبلغ</label>
-                <input type="number" min="0.01" step="any" required value={vAmount} onChange={(e) => setVAmount(Number(e.target.value))} className="sahl-input w-full px-3 py-2 font-black" />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">الخزينة</label>
-                <select value={vTreasuryId} onChange={(e) => setVTreasuryId(e.target.value)} className="sahl-input w-full px-3 py-2">
-                  {treasuries.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                </select>
+                {/* Cyan Tab Section matching Sahl Voucher bottom half */}
+                <div className="border-t-2 border-[#00A8E8] pt-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <span className="inline-block bg-[#00A8E8] text-white px-4 py-1 rounded-t-[2px] font-extrabold text-[11px] mb-1.5">
+                      عام · بيانات الخزينة
+                    </span>
+                    <select value={vTreasuryId} onChange={(e) => setVTreasuryId(e.target.value)} className="sahl-input w-full px-3 py-2 font-bold">
+                      {treasuries.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    </select>
+                  </div>
+                  <div className="flex items-end">
+                    <button type="submit" className="w-full py-2 sahl-btn-green text-xs">
+                      حفظ المستند وتحديث الخزينة الآن
+                    </button>
+                  </div>
+                </div>
+                {msg && <p className="text-rose-700 font-bold bg-rose-50 px-3 py-1.5 rounded-[2px]">{msg}</p>}
               </div>
             </div>
-            <input type="text" value={vNotes} onChange={(e) => setVNotes(e.target.value)} placeholder="ملاحظات..." className="sahl-input w-full px-3 py-2" />
-            {msg && <p className="text-red-600 font-bold">{msg}</p>}
-            <button type="submit" className="w-full py-2 sahl-btn-green">حفظ المستند وتحديث الخزينة</button>
           </form>
         </div>
       )}

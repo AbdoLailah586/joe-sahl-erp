@@ -66,25 +66,80 @@ const NAV_ITEMS: NavItem[] = [
   { key: "settings", label: "الإعدادات", tabLabel: "الإعدادات", href: "/settings", icon: <Settings className="w-4 h-4" /> },
 ];
 
+interface TopMenuLink {
+  key: string;
+  label: string;
+  href: string;
+  icon?: React.ReactNode;
+  flag?: string;
+}
+
 interface TopMenuGroup {
   id: string;
   label: string;
   directHref?: string;
   directKey?: string;
   children?: string[];
+  extraLinks?: TopMenuLink[];
 }
 
 const SAHL_TOP_MENUS: TopMenuGroup[] = [
   { id: "app", label: "برنامج سهل", children: ["dashboard", "sync", "settings"] },
-  { id: "items", label: "البضاعة", children: ["items", "pricing", "stocktake"] },
-  { id: "accounts", label: "الحسابات", directHref: "/accounts", directKey: "accounts" },
-  { id: "treasury", label: "الخزينة", directHref: "/treasury", directKey: "treasury" },
+  {
+    id: "items",
+    label: "البضاعة",
+    children: ["items", "pricing", "stocktake"],
+    extraLinks: [
+      { key: "items", label: "إدخال صنف جديد", href: "/items?new=1" },
+      { key: "stocktake", label: "تحويل لمخزن", href: "/stocktake?tab=transfer" },
+      { key: "stocktake", label: "تسوية مخزن", href: "/stocktake?tab=adjust" },
+    ],
+  },
+  {
+    id: "accounts",
+    label: "الحسابات",
+    children: ["accounts"],
+    extraLinks: [
+      { key: "accounts", label: "كشف حساب تفصيلي", href: "/accounts?view=statement" },
+      { key: "accounts", label: "حساب جديد (عميل/مورد)", href: "/accounts?new=1" },
+    ],
+  },
+  {
+    id: "treasury",
+    label: "الخزينة",
+    children: ["treasury"],
+    extraLinks: [
+      { key: "treasury", label: "سند قبض جديد", href: "/treasury?new=receipt" },
+      { key: "treasury", label: "سند صرف جديد", href: "/treasury?new=expense" },
+      { key: "treasury", label: "تحويل من خزينة لأخرى", href: "/treasury?view=transfer" },
+      { key: "treasury", label: "حركة الخزينة اليومية", href: "/treasury?view=daily" },
+    ],
+  },
   { id: "invoices", label: "الفواتير", children: ["pos", "purchases", "quotes", "returns", "invoices"] },
-  { id: "reports", label: "تقارير", directHref: "/reports", directKey: "reports" },
+  {
+    id: "reports",
+    label: "تقارير",
+    children: ["reports"],
+    extraLinks: [
+      { key: "reports", label: "تقرير الحركة اليومية", href: "/reports?tab=daily" },
+      { key: "reports", label: "تقرير تحليل المبيعات", href: "/reports?tab=sales" },
+      { key: "reports", label: "الأرباح والخسائر (P&L)", href: "/reports?tab=pnl" },
+    ],
+  },
   { id: "sales", label: "البائعين والشيفت", directHref: "/sales-scan", directKey: "sales_scan" },
-  { id: "support", label: "خدمة العملاء والنواقص", children: ["missing_items", "sync"] },
+  { id: "support", label: "خدمة العملاء", children: ["missing_items", "sync"] },
   { id: "settings", label: "إعدادات", directHref: "/settings", directKey: "settings" },
 ];
+
+const TAB_THEME: Record<string, { active: string; inactive: string; darkText?: boolean }> = {
+  pos: { active: "bg-[#00C167] border-[#009950] text-white", inactive: "bg-[#DFF6E6] border-[#9CD8B0] text-[#0E7433] hover:bg-[#00C167] hover:text-white" },
+  purchases: { active: "bg-[#D8432E] border-[#B23220] text-white", inactive: "bg-[#FCE6E2] border-[#EFACA2] text-[#A22918] hover:bg-[#D8432E] hover:text-white" },
+  quotes: { active: "bg-[#008E7B] border-[#006F60] text-white", inactive: "bg-[#DFF3F0] border-[#9CD4CC] text-[#006658] hover:bg-[#008E7B] hover:text-white" },
+  returns: { active: "bg-[#00A86D] border-[#008354] text-white", inactive: "bg-[#E2F5ED] border-[#A3D9C4] text-[#006B45] hover:bg-[#00A86D] hover:text-white" },
+  stocktake: { active: "bg-[#028090] border-[#01616E] text-white", inactive: "bg-[#E1F3F5] border-[#9CD2D9] text-[#015D69] hover:bg-[#028090] hover:text-white" },
+  treasury: { active: "bg-[#30D276] border-[#21AA5D] text-white", inactive: "bg-[#E5F9EE] border-[#A5E6C2] text-[#158345] hover:bg-[#30D276] hover:text-white" },
+  pricing: { active: "bg-[#F5D23B] border-[#D8B41D] text-slate-950", inactive: "bg-[#FEF7D7] border-[#F0D97B] text-amber-950 hover:bg-[#F5D23B]", darkText: true },
+};
 
 interface OpenTab {
   href: string;
@@ -98,10 +153,12 @@ const SHELL_MODE_KEY = "sahl_shell_mode_v1";
 export function AppShell({
   pageKey,
   title,
+  flushSurface = false,
   children,
 }: {
   pageKey: string;
   title: string;
+  flushSurface?: boolean;
   children: React.ReactNode;
 }) {
   const {
@@ -591,6 +648,19 @@ export function AppShell({
                           <span>{c.label}</span>
                         </Link>
                       ))}
+                      {(menu.extraLinks || [])
+                        .filter((xl) => canPage(xl.key) && (!xl.flag || isFlag(xl.flag)))
+                        .map((xl) => (
+                          <Link
+                            key={xl.href}
+                            href={xl.href}
+                            onClick={() => setOpenMenuId(null)}
+                            className="flex items-center gap-2 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-[#EAF8EF] border-t border-slate-100"
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#00A8E8]" />
+                            <span>{xl.label}</span>
+                          </Link>
+                        ))}
                       {menu.id === "app" && (
                         <>
                           <div className="border-t my-1 border-slate-200" />
@@ -656,28 +726,27 @@ export function AppShell({
             {/* Open Screen Tabs */}
             {openTabs.map((tab) => {
               const isActive = pathname === tab.href;
-              const isPosTab = tab.href === "/pos" || tab.key === "pos";
+              const themed = TAB_THEME[tab.key];
+              const tabClasses = themed
+                ? isActive
+                  ? `${themed.active} font-extrabold`
+                  : `${themed.inactive} font-bold`
+                : isActive
+                  ? "bg-white border-[#BFC6D0] text-slate-900 font-extrabold border-t-2 border-t-[#1AB353]"
+                  : "bg-[#E7EAEE] border-[#CBD1DA] text-slate-700 font-bold hover:bg-white/80";
               return (
                 <Link
                   key={tab.href}
                   href={tab.href}
-                  className={`shrink-0 pl-2 pr-3 py-1.5 rounded-t-[4px] border border-b-0 transition flex items-center gap-2 min-w-[96px] justify-between ${
-                    isActive && isPosTab
-                      ? "bg-[#19B250] border-[#138E3F] text-white font-extrabold"
-                      : isActive
-                        ? "bg-white border-[#BFC6D0] text-slate-900 font-extrabold border-t-2 border-t-[#19B250]"
-                        : isPosTab
-                          ? "bg-[#DFF6E6] border-[#9CD8B0] text-[#0E7433] font-bold hover:bg-[#19B250] hover:text-white"
-                          : "bg-[#E7EAEE] border-[#CBD1DA] text-slate-700 font-bold hover:bg-white/80"
-                  }`}
+                  className={`shrink-0 pl-2 pr-3 py-1.5 rounded-t-[4px] border border-b-0 transition flex items-center gap-2 min-w-[96px] justify-between ${tabClasses}`}
                 >
-                  <span className="truncate max-w-[130px]">{tab.tabLabel}</span>
+                  <span className="truncate max-w-[140px]">{tab.tabLabel}</span>
                   <button
                     type="button"
                     onClick={(e) => closeTab(tab.href, e)}
                     title="إغلاق التبويب"
                     className={`p-0.5 rounded-[2px] transition ${
-                      isActive && isPosTab
+                      isActive && themed && !themed.darkText
                         ? "hover:bg-black/20 text-white"
                         : "hover:bg-slate-300/70 text-slate-500 hover:text-slate-900"
                     }`}
@@ -769,8 +838,38 @@ export function AppShell({
         </aside>
 
         {/* Main Workspace Surface */}
-        <main className="flex-1 p-2.5 md:p-3 overflow-x-hidden">{children}</main>
+        <main className={`flex-1 overflow-x-hidden ${flushSurface ? "p-0 flex flex-col" : "p-2.5 md:p-3"}`}>{children}</main>
       </div>
+
+      {/* Sahl Signature Yellow Bottom Status Strip */}
+      {shellMode === "sahl_tabs" && (
+        <footer className="no-print hidden md:flex items-center justify-between px-3 h-7 bg-[#F5CF3B] border-t border-[#D8B41D] text-[11px] font-bold text-slate-900">
+          <div className="flex items-center gap-3">
+            <span>{appSettings?.businessName || "JOE-STORE"} — نظام سهل السحابي المتزامن</span>
+            <span className="text-slate-700">|</span>
+            <span>
+              {isOffline
+                ? "وضع الأوفلاين نشط (حفظ محلي)"
+                : offlineQueue.length > 0
+                  ? `جاري مزامنة ${offlineQueue.length} عملية...`
+                  : "متصل لحظياً مع قاعدة Neon و Joe Store"}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {boundFolderName && (
+              <span className="px-2 py-0.5 bg-white/80 border border-amber-500/40 rounded-[2px] text-[10px]">
+                مجلد النسخ المحلي: {boundFolderName}
+              </span>
+            )}
+            <Link
+              href="/settings"
+              className="px-2.5 py-0.5 bg-[#EAECEF] hover:bg-white border border-slate-400/50 rounded-[2px] text-[10px] font-extrabold"
+            >
+              الإعدادات
+            </Link>
+          </div>
+        </footer>
+      )}
 
       {/* Quick Switch User Modal */}
       {switchModalOpen && (
