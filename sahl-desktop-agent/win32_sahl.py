@@ -1443,6 +1443,13 @@ class SahlController:
         items_form = self.open_tab(main_hwnd, "items")
         time.sleep(0.35)
 
+        # Clear any leftover search filter before duplicate check so all items are visible
+        search_edits = [c for c in enum_children(items_form) if is_visible(c) and is_enabled(c) and get_class(c) == "TEdit"]
+        if search_edits and get_text(search_edits[0]).strip():
+            ctypes.windll.user32.SendMessageW(search_edits[0], 0x000C, 0, "")
+            press_key(search_edits[0], VK_RETURN)
+            time.sleep(0.45)
+
         # 1. Duplicate check against existing grid rows
         rows = self.read_grid_rows(items_form, pick="largest")
         for r in rows:
