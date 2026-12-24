@@ -1,0 +1,816 @@
+{
+  "workflows": [
+    {
+      "id": "launch_and_login",
+      "name": "تشغيل سهل وإحضاره للمقدمة وتسجيل الدخول",
+      "description": "يتحقق لو برنامج سهل مقفول يفتحه، يضغط تجربة سهل، يسجل الدخول، ويرفعه فوق كل البرامج.",
+      "trigger": "manual_or_precheck",
+      "enabled": true,
+      "steps": [
+        {
+          "id": "st-launch-1",
+          "tool": "ensure_sahl_running",
+          "label": "التحقق من تشغيل سهل (أو فتحه)",
+          "enabled": true,
+          "params": {
+            "waitSeconds": 20
+          }
+        },
+        {
+          "id": "st-launch-2",
+          "tool": "click_trial_button",
+          "label": "الضغط على زر «تجربة سهل» إن ظهر",
+          "enabled": true,
+          "params": {
+            "timeout": 10
+          }
+        },
+        {
+          "id": "st-launch-3",
+          "tool": "login_sahl",
+          "label": "تسجيل الدخول كمدير النظام",
+          "enabled": true,
+          "params": {
+            "username": "مدير النظام"
+          }
+        },
+        {
+          "id": "st-launch-4",
+          "tool": "force_focus_sahl",
+          "label": "رفع سهل فوق كل البرامج (Topmost)",
+          "enabled": true,
+          "params": {
+            "makeTopmost": true
+          }
+        },
+        {
+          "id": "st-launch-5",
+          "tool": "open_tab",
+          "label": "فتح تبويب بيع | جديد",
+          "enabled": true,
+          "params": {
+            "tab": "sale"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sale_full_payment",
+      "name": "فاتورة بيع — دفع كامل (Joe Store → سهل)",
+      "description": "يسجل الطلب تحت عميل أونلاين موحّد + تفاصيل العميل في ملاحظات + قفل الماوس والكيبورد مؤقتاً.",
+      "trigger": "order_full_payment",
+      "enabled": true,
+      "steps": [
+        {
+          "id": "sf-1",
+          "tool": "ensure_sahl_running",
+          "label": "التأكد من تشغيل سهل (أو فتحه)",
+          "enabled": true,
+          "params": {
+            "waitSeconds": 20
+          }
+        },
+        {
+          "id": "sf-2",
+          "tool": "click_trial_button",
+          "label": "الضغط على «تجربة سهل» لو ظاهر",
+          "enabled": true,
+          "params": {
+            "timeout": 10
+          }
+        },
+        {
+          "id": "sf-3",
+          "tool": "login_sahl",
+          "label": "الدخول من شاشة تسجيل الدخول",
+          "enabled": true,
+          "params": {
+            "username": "مدير النظام"
+          }
+        },
+        {
+          "id": "sf-4",
+          "tool": "force_focus_sahl",
+          "label": "رفع سهل فوق أي نافذة مغطية عليه",
+          "enabled": true,
+          "params": {
+            "makeTopmost": true
+          }
+        },
+        {
+          "id": "sf-5",
+          "tool": "ensure_customer",
+          "label": "تجهيز حساب «عميل أونلاين Joe Store»",
+          "enabled": true,
+          "params": {
+            "name": "{{defaultOnlineCustomer}}",
+            "phone": "",
+            "address": "",
+            "notes": "حساب موحّد لطلبات الموقع المدفوعة بالكامل"
+          }
+        },
+        {
+          "id": "sf-6",
+          "tool": "open_tab",
+          "label": "فتح تبويب بيع | جديد",
+          "enabled": true,
+          "params": {
+            "tab": "sale"
+          }
+        },
+        {
+          "id": "sf-7",
+          "tool": "add_order_items",
+          "label": "إضافة جميع أصناف الأوردر بالباركود",
+          "enabled": true,
+          "params": {}
+        },
+        {
+          "id": "sf-8",
+          "tool": "set_invoice_account",
+          "label": "اختيار حساب العميل في الفاتورة",
+          "enabled": true,
+          "params": {
+            "name": "{{defaultOnlineCustomer}}"
+          }
+        },
+        {
+          "id": "sf-9",
+          "tool": "set_invoice_notes",
+          "label": "كتابة بيانات العميل ورقم الأوردر في ملاحظات",
+          "enabled": true,
+          "params": {
+            "template": "JoeStore #{{orderNumber}} | طريقة:{{paymentMethod}} | عميل:{{customerName}} | ت:{{customerPhone}} | {{customerAddress}} | {{notes}}"
+          }
+        },
+        {
+          "id": "sf-10",
+          "tool": "open_payment_f11",
+          "label": "فتح شاشة السداد F11",
+          "enabled": true,
+          "params": {}
+        },
+        {
+          "id": "sf-11",
+          "tool": "apply_payment_split",
+          "label": "تحصيل المبلغ في خزينة الدفع",
+          "enabled": true,
+          "params": {
+            "mode": "order"
+          }
+        },
+        {
+          "id": "sf-12",
+          "tool": "save_invoice_f9",
+          "label": "حفظ الفاتورة بدون طباعة (F9)",
+          "enabled": true,
+          "params": {
+            "withoutPrint": true
+          }
+        },
+        {
+          "id": "sf-13",
+          "tool": "new_invoice_f10",
+          "label": "تجهيز فاتورة جديدة للطلب التالي (F10)",
+          "enabled": true,
+          "params": {}
+        },
+        {
+          "id": "sf-14",
+          "tool": "send_server_ack",
+          "label": "إرسال تأكيد الإنجاز (ACK)",
+          "enabled": true,
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "sale_partial_credit",
+      "name": "فاتورة بيع — دفع جزئي أو آجل (Joe Store → سهل)",
+      "description": "ينشئ حساب عميل حقيقي بالاسم والموبايل ويقسّم الدفع داخل سداد F11 (مدفوع + الباقي آجل).",
+      "trigger": "order_partial_or_credit",
+      "enabled": true,
+      "steps": [
+        {
+          "id": "sp-1",
+          "tool": "ensure_sahl_running",
+          "label": "التأكد من تشغيل سهل (أو فتحه)",
+          "enabled": true,
+          "params": {
+            "waitSeconds": 20
+          }
+        },
+        {
+          "id": "sp-2",
+          "tool": "click_trial_button",
+          "label": "الضغط على «تجربة سهل» لو ظاهر",
+          "enabled": true,
+          "params": {
+            "timeout": 10
+          }
+        },
+        {
+          "id": "sp-3",
+          "tool": "login_sahl",
+          "label": "الدخول من شاشة تسجيل الدخول",
+          "enabled": true,
+          "params": {
+            "username": "مدير النظام"
+          }
+        },
+        {
+          "id": "sp-4",
+          "tool": "force_focus_sahl",
+          "label": "رفع سهل فوق أي نافذة مغطية عليه",
+          "enabled": true,
+          "params": {
+            "makeTopmost": true
+          }
+        },
+        {
+          "id": "sp-5",
+          "tool": "ensure_customer",
+          "label": "إنشاء/تجهيز حساب العميل الآجل",
+          "enabled": true,
+          "params": {
+            "name": "{{targetAccountName}}",
+            "phone": "{{customerPhone}}",
+            "address": "{{customerAddress}}",
+            "notes": "تم الإنشاء تلقائياً عبر Joe Store Agent"
+          }
+        },
+        {
+          "id": "sp-6",
+          "tool": "open_tab",
+          "label": "فتح تبويب بيع | جديد",
+          "enabled": true,
+          "params": {
+            "tab": "sale"
+          }
+        },
+        {
+          "id": "sp-7",
+          "tool": "add_order_items",
+          "label": "إضافة جميع أصناف الأوردر بالباركود",
+          "enabled": true,
+          "params": {}
+        },
+        {
+          "id": "sp-8",
+          "tool": "set_invoice_account",
+          "label": "ربط الفاتورة بحساب العميل الآجل",
+          "enabled": true,
+          "params": {
+            "name": "{{targetAccountName}}"
+          }
+        },
+        {
+          "id": "sp-9",
+          "tool": "set_invoice_notes",
+          "label": "كتابة تفاصيل التقسيم ورقم الأوردر",
+          "enabled": true,
+          "params": {
+            "template": "JoeStore #{{orderNumber}} | طريقة:{{paymentMethod}} | مدفوع:{{paidAmount}} | آجل:{{remainingAmount}} | {{customerAddress}} | {{notes}}"
+          }
+        },
+        {
+          "id": "sp-10",
+          "tool": "open_payment_f11",
+          "label": "فتح شاشة السداد F11",
+          "enabled": true,
+          "params": {}
+        },
+        {
+          "id": "sp-11",
+          "tool": "apply_payment_split",
+          "label": "تقسيم المبلغ (مدفوع للخزينة + الباقي آجل)",
+          "enabled": true,
+          "params": {
+            "mode": "order"
+          }
+        },
+        {
+          "id": "sp-12",
+          "tool": "save_invoice_f9",
+          "label": "حفظ الفاتورة بدون طباعة (F9)",
+          "enabled": true,
+          "params": {
+            "withoutPrint": true
+          }
+        },
+        {
+          "id": "sp-13",
+          "tool": "new_invoice_f10",
+          "label": "تجهيز فاتورة جديدة للطلب التالي (F10)",
+          "enabled": true,
+          "params": {}
+        },
+        {
+          "id": "sp-14",
+          "tool": "send_server_ack",
+          "label": "إرسال تأكيد الإنجاز (ACK)",
+          "enabled": true,
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "cancel_sales_invoice",
+      "name": "إلغاء / حذف فاتورة بيع من سهل (Cancel → إرجاع المخزون)",
+      "description": "عند إلغاء أوردر من Joe Store، يبحث عن فاتورته في سهل برقمها، يتحقق منها، يحذفها لاسترجاع المخزون، ويمنع الصدى المزدوج.",
+      "trigger": "order_cancelled",
+      "enabled": true,
+      "steps": [
+        {
+          "id": "cn-1",
+          "tool": "ensure_sahl_running",
+          "label": "التأكد من تشغيل سهل",
+          "enabled": true,
+          "params": {
+            "waitSeconds": 20
+          }
+        },
+        {
+          "id": "cn-2",
+          "tool": "click_trial_button",
+          "label": "الضغط على «تجربة سهل» لو ظاهر",
+          "enabled": true,
+          "params": {
+            "timeout": 10
+          }
+        },
+        {
+          "id": "cn-3",
+          "tool": "login_sahl",
+          "label": "الدخول من شاشة تسجيل الدخول",
+          "enabled": true,
+          "params": {
+            "username": "مدير النظام"
+          }
+        },
+        {
+          "id": "cn-4",
+          "tool": "force_focus_sahl",
+          "label": "رفع سهل فوق كل البرامج",
+          "enabled": true,
+          "params": {
+            "makeTopmost": true
+          }
+        },
+        {
+          "id": "cn-5",
+          "tool": "find_and_delete_sale_invoice",
+          "label": "العثور على فاتورة البيع وحذفها بعد التحقق",
+          "enabled": true,
+          "params": {
+            "invoiceNumber": "{{targetSahlInvoice}}",
+            "orderNumber": "{{orderNumber}}"
+          }
+        },
+        {
+          "id": "cn-6",
+          "tool": "send_server_ack",
+          "label": "إرسال تأكيد الإلغاء (ACK)",
+          "enabled": true,
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "sales_return",
+      "name": "مرتجع بيع (جزئي أو كامل) في سهل",
+      "description": "يفتح فاتورة «مرتجع بيع | جديد» لإرجاع أصناف محددة للمخزون بدون حذف الفاتورة الأصلية.",
+      "trigger": "order_return",
+      "enabled": true,
+      "steps": [
+        {
+          "id": "rt-1",
+          "tool": "ensure_sahl_running",
+          "label": "التأكد من تشغيل سهل",
+          "enabled": true,
+          "params": {
+            "waitSeconds": 20
+          }
+        },
+        {
+          "id": "rt-2",
+          "tool": "click_trial_button",
+          "label": "الضغط على «تجربة سهل» لو ظاهر",
+          "enabled": true,
+          "params": {
+            "timeout": 10
+          }
+        },
+        {
+          "id": "rt-3",
+          "tool": "login_sahl",
+          "label": "الدخول من شاشة تسجيل الدخول",
+          "enabled": true,
+          "params": {
+            "username": "مدير النظام"
+          }
+        },
+        {
+          "id": "rt-4",
+          "tool": "force_focus_sahl",
+          "label": "رفع سهل فوق كل البرامج",
+          "enabled": true,
+          "params": {
+            "makeTopmost": true
+          }
+        },
+        {
+          "id": "rt-5",
+          "tool": "open_tab",
+          "label": "فتح تبويب مرتجع بيع | جديد",
+          "enabled": true,
+          "params": {
+            "tab": "sales_return"
+          }
+        },
+        {
+          "id": "rt-6",
+          "tool": "add_order_items",
+          "label": "إضافة الأصناف المرتجعة بالباركود",
+          "enabled": true,
+          "params": {}
+        },
+        {
+          "id": "rt-7",
+          "tool": "set_invoice_account",
+          "label": "ربط المرتجع بحساب العميل",
+          "enabled": true,
+          "params": {
+            "name": "{{targetAccountName}}"
+          }
+        },
+        {
+          "id": "rt-8",
+          "tool": "set_invoice_notes",
+          "label": "كتابة رقم الأوردر المرتجع في الملاحظات",
+          "enabled": true,
+          "params": {
+            "template": "JoeStore RETURN #{{orderNumber}} | {{customerName}} | {{notes}}"
+          }
+        },
+        {
+          "id": "rt-9",
+          "tool": "save_invoice_f9",
+          "label": "حفظ فاتورة المرتجع بدون طباعة (F9)",
+          "enabled": true,
+          "params": {
+            "withoutPrint": true
+          }
+        },
+        {
+          "id": "rt-10",
+          "tool": "new_invoice_f10",
+          "label": "إغلاق / تجهيز شاشة جديدة (F10)",
+          "enabled": true,
+          "params": {}
+        },
+        {
+          "id": "rt-11",
+          "tool": "send_server_ack",
+          "label": "إرسال تأكيد المرتجع (ACK)",
+          "enabled": true,
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "purchase_invoice",
+      "name": "فاتورة شراء / توريد بضاعة في سهل",
+      "description": "يفتح فاتورة «شراء | جديد» لإضافة كميات جديدة للمخزون من الموردين تلقائياً.",
+      "trigger": "purchase_restock",
+      "enabled": true,
+      "steps": [
+        {
+          "id": "pu-1",
+          "tool": "ensure_sahl_running",
+          "label": "التأكد من تشغيل سهل",
+          "enabled": true,
+          "params": {
+            "waitSeconds": 20
+          }
+        },
+        {
+          "id": "pu-2",
+          "tool": "click_trial_button",
+          "label": "الضغط على «تجربة سهل» لو ظاهر",
+          "enabled": true,
+          "params": {
+            "timeout": 10
+          }
+        },
+        {
+          "id": "pu-3",
+          "tool": "login_sahl",
+          "label": "الدخول من شاشة تسجيل الدخول",
+          "enabled": true,
+          "params": {
+            "username": "مدير النظام"
+          }
+        },
+        {
+          "id": "pu-4",
+          "tool": "force_focus_sahl",
+          "label": "رفع سهل فوق كل البرامج",
+          "enabled": true,
+          "params": {
+            "makeTopmost": true
+          }
+        },
+        {
+          "id": "pu-5",
+          "tool": "open_tab",
+          "label": "فتح تبويب شراء | جديد",
+          "enabled": true,
+          "params": {
+            "tab": "purchase"
+          }
+        },
+        {
+          "id": "pu-6",
+          "tool": "add_order_items",
+          "label": "إضافة أصناف التوريد بالباركود",
+          "enabled": true,
+          "params": {}
+        },
+        {
+          "id": "pu-7",
+          "tool": "set_invoice_notes",
+          "label": "كتابة ملاحظات التوريد",
+          "enabled": true,
+          "params": {
+            "template": "JoeStore PURCHASE #{{orderNumber}} | {{notes}}"
+          }
+        },
+        {
+          "id": "pu-8",
+          "tool": "save_invoice_f9",
+          "label": "حفظ فاتورة الشراء بدون طباعة (F9)",
+          "enabled": true,
+          "params": {
+            "withoutPrint": true
+          }
+        },
+        {
+          "id": "pu-9",
+          "tool": "new_invoice_f10",
+          "label": "إغلاق / تجهيز شاشة جديدة (F10)",
+          "enabled": true,
+          "params": {}
+        },
+        {
+          "id": "pu-10",
+          "tool": "send_server_ack",
+          "label": "إرسال تأكيد التوريد (ACK)",
+          "enabled": true,
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "stocktake_count",
+      "name": "جرد مخزن فعلي (Joe Store → سهل)",
+      "description": "يفتح تبويب «جرد مخزن | جديد» (تم التحقق منه لايف: يقبل الكمية الفعلية المطلقة ويحفظ سعر الشراء تلقائياً).",
+      "trigger": "stocktake",
+      "enabled": true,
+      "steps": [
+        {
+          "id": "stk-1",
+          "tool": "ensure_sahl_running",
+          "label": "التأكد من تشغيل سهل",
+          "enabled": true,
+          "params": {
+            "waitSeconds": 20
+          }
+        },
+        {
+          "id": "stk-2",
+          "tool": "click_trial_button",
+          "label": "الضغط على «تجربة سهل» لو ظاهر",
+          "enabled": true,
+          "params": {
+            "timeout": 10
+          }
+        },
+        {
+          "id": "stk-3",
+          "tool": "login_sahl",
+          "label": "الدخول من شاشة تسجيل الدخول",
+          "enabled": true,
+          "params": {
+            "username": "مدير النظام"
+          }
+        },
+        {
+          "id": "stk-4",
+          "tool": "force_focus_sahl",
+          "label": "رفع سهل فوق كل البرامج",
+          "enabled": true,
+          "params": {
+            "makeTopmost": true
+          }
+        },
+        {
+          "id": "stk-5",
+          "tool": "open_tab",
+          "label": "فتح تبويب جرد مخزن | جديد",
+          "enabled": true,
+          "params": {
+            "tab": "stocktake"
+          }
+        },
+        {
+          "id": "stk-6",
+          "tool": "add_order_items",
+          "label": "إدخال الأصناف والكمية الفعلية للجرد",
+          "enabled": true,
+          "params": {}
+        },
+        {
+          "id": "stk-7",
+          "tool": "set_invoice_notes",
+          "label": "كتابة رقم الجرد في الملاحظات",
+          "enabled": true,
+          "params": {
+            "template": "JoeStore STOCKTAKE #{{orderNumber}} | {{notes}}"
+          }
+        },
+        {
+          "id": "stk-8",
+          "tool": "save_invoice_f9",
+          "label": "حفظ الجرد بدون طباعة (F9)",
+          "enabled": true,
+          "params": {
+            "withoutPrint": true
+          }
+        },
+        {
+          "id": "stk-9",
+          "tool": "new_invoice_f10",
+          "label": "إغلاق / تجهيز شاشة جديدة (F10)",
+          "enabled": true,
+          "params": {}
+        },
+        {
+          "id": "stk-10",
+          "tool": "send_server_ack",
+          "label": "إرسال تأكيد الجرد (ACK)",
+          "enabled": true,
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "create_sahl_item",
+      "name": "إضافة أصناف جديدة في سهل (Joe Store → سهل)",
+      "description": "يفتح شاشة البضاعة ← جديد، يضيف أي صنف غير موجود بالاسم والباركود وسعر البيع (مع منع التكرار).",
+      "trigger": "create_item",
+      "enabled": true,
+      "steps": [
+        {
+          "id": "ci-1",
+          "tool": "ensure_sahl_running",
+          "label": "التأكد من تشغيل سهل",
+          "enabled": true,
+          "params": {
+            "waitSeconds": 20
+          }
+        },
+        {
+          "id": "ci-2",
+          "tool": "click_trial_button",
+          "label": "الضغط على «تجربة سهل» لو ظاهر",
+          "enabled": true,
+          "params": {
+            "timeout": 10
+          }
+        },
+        {
+          "id": "ci-3",
+          "tool": "login_sahl",
+          "label": "الدخول من شاشة تسجيل الدخول",
+          "enabled": true,
+          "params": {
+            "username": "مدير النظام"
+          }
+        },
+        {
+          "id": "ci-4",
+          "tool": "force_focus_sahl",
+          "label": "رفع سهل فوق كل البرامج",
+          "enabled": true,
+          "params": {
+            "makeTopmost": true
+          }
+        },
+        {
+          "id": "ci-5",
+          "tool": "ensure_item",
+          "label": "فحص وإنشاء الأصناف الجديدة في بطاقة البضاعة",
+          "enabled": true,
+          "params": {}
+        },
+        {
+          "id": "ci-6",
+          "tool": "send_server_ack",
+          "label": "إرسال تأكيد الإنشاء (ACK)",
+          "enabled": true,
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "reverse_sahl_to_server",
+      "name": "مزامنة عكسية (سهل → Joe Store)",
+      "description": "يقرأ تغييرات البضاعة والفواتير والحسابات والخزينة من سهل ويرسلها لـ Joe Store بدون أي Loop.",
+      "trigger": "schedule_reverse",
+      "enabled": true,
+      "steps": [
+        {
+          "id": "rv-1",
+          "tool": "ensure_sahl_running",
+          "label": "التأكد من تشغيل سهل",
+          "enabled": true,
+          "params": {
+            "waitSeconds": 20
+          }
+        },
+        {
+          "id": "rv-2",
+          "tool": "force_focus_sahl",
+          "label": "رفع سهل فوق البرامج مؤقتاً",
+          "enabled": true,
+          "params": {
+            "makeTopmost": true
+          }
+        },
+        {
+          "id": "rv-3",
+          "tool": "sync_items_from_sahl",
+          "label": "قراءة كميات وأسعار البضاعة من سهل",
+          "enabled": true,
+          "params": {}
+        },
+        {
+          "id": "rv-4",
+          "tool": "sync_invoices_from_sahl",
+          "label": "قراءة فواتير اليوم من سهل",
+          "enabled": true,
+          "params": {}
+        },
+        {
+          "id": "rv-5",
+          "tool": "sync_accounts_from_sahl",
+          "label": "قراءة أرصدة العملاء (اختياري)",
+          "enabled": false,
+          "params": {}
+        },
+        {
+          "id": "rv-6",
+          "tool": "sync_treasury_from_sahl",
+          "label": "قراءة حركات الخزينة (اختياري)",
+          "enabled": false,
+          "params": {}
+        },
+        {
+          "id": "rv-7",
+          "tool": "flush_reverse_outbox",
+          "label": "رفع كل التغييرات إلى Joe Store",
+          "enabled": true,
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "hourly_reconcile",
+      "name": "المراجعة التلقائية كل ساعة (Supervisor)",
+      "description": "يراجع كل أوردرات Joe Store خلال الساعة الماضية ويكتشف ويعيد جدولة أي عملية ناقصة أو متوقفة.",
+      "trigger": "schedule_hourly",
+      "enabled": true,
+      "steps": [
+        {
+          "id": "hr-1",
+          "tool": "run_reconcile",
+          "label": "مراجعة أوردرات آخر ساعة واستعادة الناقص",
+          "enabled": true,
+          "params": {
+            "lookbackMinutes": 60
+          }
+        },
+        {
+          "id": "hr-2",
+          "tool": "ensure_sahl_running",
+          "label": "التأكد من جاهزية سهل",
+          "enabled": true,
+          "params": {
+            "waitSeconds": 20
+          }
+        }
+      ]
+    }
+  ]
+}

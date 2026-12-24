@@ -1,0 +1,23 @@
+{
+  "server_url": "http://127.0.0.1:8787",
+  "agent_token": "change-me-to-match-SAHL_AGENT_TOKEN",
+  "agent_id": "sahl-laptop-1",
+  "poll_interval_seconds": 3,
+  "idle_seconds_required": 0,
+  "default_online_customer": "عميل أونلاين Joe Store",
+  "save_without_print": true,
+  "treasury_map": {
+    "cash": "درج النقدية",
+    "cod": "درج النقدية",
+    "paymob": "بطاقة إئتمان",
+    "card": "بطاقة إئتمان",
+    "vodafone_cash": "الخزينة",
+    "instapay": "الخزينة",
+    "bank": "الخزينة"
+  },
+  "treasury_fallbacks": [
+    "بطاقة إئتمان",
+    "الخزينة",
+    "درج النقدية"
+  ]
+}

@@ -1,0 +1,867 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>استوديو تحكم سهل — Joe Store Sync</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --panel: #111b2e;
+      --panel2: #16233b;
+      --border: #233352;
+      --text: #eef3fb;
+      --muted: #93a4c3;
+      --accent: #10b981;
+      --accent-dark: #059669;
+      --blue: #3b82f6;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Cairo", "Segoe UI", Tahoma, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 20px;
+      background: #0d1628;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-dot {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, #10b981, #059669);
+      display: grid; place-items: center; font-weight: 800; font-size: 18px;
+    }
+    .brand h1 { margin: 0; font-size: 17px; }
+    .brand small { color: var(--muted); display: block; font-size: 11px; }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .pill {
+      padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: var(--panel2); border: 1px solid var(--border); display: inline-flex; gap: 6px; align-items: center;
+    }
+    .pill.ok { border-color: rgba(16,185,129,.45); color: #6ee7b7; }
+    .pill.warn { border-color: rgba(245,158,11,.5); color: #fcd34d; }
+    .pill.err { border-color: rgba(239,68,68,.5); color: #fca5a5; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      font-family: inherit; cursor: pointer; border: 1px solid var(--border);
+      background: var(--panel2); color: var(--text); padding: 8px 13px;
+      border-radius: 9px; font-weight: 600; font-size: 12.5px; transition: .15s;
+    }
+    button:hover { border-color: #3f5885; background: #1d2d4b; }
+    button.primary { background: var(--accent-dark); border-color: var(--accent); color: #fff; }
+    button.primary:hover { background: var(--accent); }
+    button.blue { background: #1d4ed8; border-color: #3b82f6; color: #fff; }
+    button.amber { background: #b45309; border-color: #f59e0b; color: #fff; }
+    button.danger { background: rgba(239,68,68,.15); border-color: rgba(239,68,68,.4); color: #fca5a5; }
+    button.sm { padding: 4px 8px; font-size: 11.5px; border-radius: 7px; }
+    .tabs {
+      display: flex; gap: 6px; padding: 10px 20px 0; border-bottom: 1px solid var(--border); background: #0f182a;
+      overflow-x: auto;
+    }
+    .tab {
+      padding: 10px 16px; border-radius: 10px 10px 0 0; cursor: pointer; color: var(--muted);
+      border: 1px solid transparent; border-bottom: none; font-weight: 700; white-space: nowrap;
+    }
+    .tab.active { background: var(--bg); color: var(--text); border-color: var(--border); margin-bottom: -1px; }
+    main { padding: 18px 20px 40px; max-width: 1440px; margin: 0 auto; }
+    .hidden { display: none !important; }
+    .builder-grid { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 960px) { .builder-grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 15px;
+    }
+    .wf-item {
+      padding: 11px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel2);
+      cursor: pointer; margin-bottom: 8px; transition: .15s;
+    }
+    .wf-item:hover { border-color: #3f5885; }
+    .wf-item.active { border-color: var(--accent); background: rgba(16,185,129,.1); }
+    .wf-item h4 { margin: 0 0 4px; font-size: 13.5px; }
+    .wf-item small { color: var(--muted); font-size: 11.5px; display: block; line-height: 1.45; }
+    .wf-header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+      padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px;
+    }
+    .wf-header input, .wf-header textarea, input[type="text"], input[type="number"], input[type="password"], select, textarea {
+      font-family: inherit; width: 100%; padding: 8px 10px; border-radius: 8px;
+      background: #0b1220; border: 1px solid var(--border); color: var(--text); font-size: 13px;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    .step-card {
+      background: var(--panel2); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+      position: relative; transition: .2s;
+    }
+    .step-card.disabled { opacity: 0.5; }
+    .step-card.run-running { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(59,130,246,.35); }
+    .step-card.run-done { border-color: var(--accent); }
+    .step-card.run-failed { border-color: var(--red); background: rgba(239,68,68,.08); }
+    .step-arrow { text-align: center; color: var(--muted); font-size: 18px; line-height: 1.2; margin: 3px 0; }
+    .step-top { display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
+    .step-num {
+      min-width: 28px; height: 28px; border-radius: 8px; background: #0f172a; border: 1px solid var(--border);
+      display: grid; place-items: center; font-weight: 800; color: #6ee7b7;
+    }
+    .step-badge {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #0b1220; color: #93c5fd;
+      border: 1px solid var(--border); font-family: monospace; direction: ltr;
+    }
+    .step-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 10px; }
+    .field label { display: block; color: var(--muted); font-size: 11.5px; margin-bottom: 4px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+    .chip {
+      font-size: 11px; padding: 2px 7px; border-radius: 6px; background: #0b1220; border: 1px dashed #334a73;
+      color: #6ee7b7; cursor: pointer; direction: ltr; font-family: monospace;
+    }
+    .step-status-msg { margin-top: 8px; font-size: 11.5px; color: #93c5fd; background: rgba(15,23,42,.8); padding: 5px 8px; border-radius: 7px; }
+    .scenario-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: right; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; background: #0d1628; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; display: inline-block; }
+    .badge.synced { background: rgba(16,185,129,.18); color: #6ee7b7; }
+    .badge.pending, .badge.claimed { background: rgba(245,158,11,.18); color: #fcd34d; }
+    .badge.failed { background: rgba(239,68,68,.18); color: #fca5a5; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .stat { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .stat .val { font-size: 24px; font-weight: 800; color: #6ee7b7; }
+    .stat .lbl { color: var(--muted); font-size: 12px; }
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(3,7,18,.75); display: grid; place-items: center; z-index: 60; padding: 20px;
+    }
+    .modal {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px;
+      width: min(860px, 96vw); max-height: 85vh; overflow-y: auto;
+    }
+    .tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-top: 10px; }
+    .tool-card {
+      background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 11px; cursor: pointer;
+    }
+    .tool-card:hover { border-color: var(--accent); background: rgba(16,185,129,.1); }
+    .tool-card h5 { margin: 0 0 4px; font-size: 13px; }
+    .tool-card small { color: var(--muted); font-size: 11px; display: block; line-height: 1.4; }
+    .log-box {
+      background: #070c16; border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+      height: 290px; overflow-y: auto; font-family: Consolas, monospace; font-size: 11.5px;
+      direction: ltr; text-align: left; color: #cbd5e1; white-space: pre-wrap;
+    }
+    .toast {
+      position: fixed; bottom: 20px; left: 20px; background: #065f46; border: 1px solid #10b981;
+      color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 90; font-weight: 700;
+      box-shadow: 0 8px 24px rgba(0,0,0,.45);
+    }
+    .toast.err { background: #7f1d1d; border-color: #ef4444; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot">س</div>
+      <div>
+        <h1>استوديو تحكم سهل الحقيقي — Joe Store Sync</h1>
+        <small>محرر مرئي للورك فلو + مراقب كل ساعة + ربط حي بقاعدة Joe Store Neon</small>
+      </div>
+    </div>
+    <div class="pills">
+      <span id="pill-sahl" class="pill">سهل: جاري الفحص...</span>
+      <span id="pill-joe" class="pill">Joe Store: ...</span>
+      <span id="pill-queue" class="pill">الطابور: ...</span>
+      <span id="pill-next-audit" class="pill">المراجعة القادمة: ...</span>
+    </div>
+    <div class="actions">
+      <button id="btn-pause" onclick="togglePause()">⏸ إيقاف مؤقت</button>
+      <button class="blue" onclick="pullJoeStore()">⬇ اسحب Joe Store</button>
+      <button class="amber" onclick="runReconcileNow()">🔍 راجع الآن</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <div class="tab active" data-tab="builder" onclick="switchTab('builder')">🧩 محرر المهام والخطوات</div>
+    <div class="tab" data-tab="orders" onclick="switchTab('orders')">📦 الأوردرات ومختبر السيناريوهات</div>
+    <div class="tab" data-tab="audit" onclick="switchTab('audit')">🕵️ المراجع التلقائي كل ساعة</div>
+    <div class="tab" data-tab="settings" onclick="switchTab('settings')">⚙️ الإعدادات والخزائن والسجل</div>
+  </nav>
+
+  <main>
+    <!-- TAB 1: VISUAL WORKFLOW BUILDER -->
+    <section id="tab-builder">
+      <div class="builder-grid">
+        <aside class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <h3 style="margin:0;font-size:15px">المهام (Workflows)</h3>
+            <button class="primary sm" onclick="addNewWorkflow()">+ مهمة جديدة</button>
+          </div>
+          <div id="wf-list"></div>
+          <hr style="border:none;border-top:1px solid var(--border);margin:14px 0" />
+          <div style="font-size:12px;color:var(--muted);line-height:1.6">
+            <div><strong style="color:#eef3fb">أدوات سهل المؤكدة:</strong> <span id="tool-count">0</span> أداة</div>
+            <div>أي تعديل تحفظه هنا يُحفَظ مباشرة في <code>workflows.json</code> ويشتغل بيه البوت في الحال.</div>
+          </div>
+        </aside>
+
+        <div class="card">
+          <div id="wf-editor"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: ORDERS & TEST SCENARIOS -->
+    <section id="tab-orders" class="hidden">
+      <div class="stats-grid" id="order-stats"></div>
+
+      <div class="card" style="margin-bottom:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <h3 style="margin:0;font-size:15px">🧪 مختبر السيناريوهات السريعة (يرسل أوردر حقيقي للطابور في Neon → سهل)</h3>
+          <button class="blue sm" onclick="pullJoeStore()">⬇ فحص وسحب أوردرات Joe Store الجديدة</button>
+        </div>
+        <div class="scenario-bar">
+          <button class="primary" onclick="sendScenario('paymob_full')">💳 Paymob دفع كامل (عميل موحّد)</button>
+          <button class="amber" onclick="sendScenario('paymob_partial')">🔀 Paymob دفع جزئي (400) + آجل (240)</button>
+          <button onclick="sendScenario('pure_credit')">🧾 آجل كامل (إنشاء عميل جديد)</button>
+          <button onclick="sendScenario('instapay_full')">⚡ إنستا باي دفع كامل</button>
+          <button onclick="sendScenario('vodafone_full')">📱 فودافون كاش دفع كامل</button>
+          <button onclick="sendScenario('multi_item')">📦 أوردر متعدد الأصناف</button>
+        </div>
+
+        <details>
+          <summary style="cursor:pointer;color:#6ee7b7;font-weight:700;margin-bottom:10px">➕ إنشاء أوردر تجريبي مخصص</summary>
+          <div class="grid-2" style="margin-top:8px">
+            <div class="field"><label>اسم العميل</label><input id="t-name" type="text" value="عميل اختبار مخصص" /></div>
+            <div class="field"><label>الموبايل</label><input id="t-phone" type="text" value="01099887766" /></div>
+            <div class="field"><label>العنوان</label><input id="t-addr" type="text" value="المعادي - القاهرة" /></div>
+            <div class="field"><label>طريقة الدفع</label>
+              <select id="t-method">
+                <option value="paymob">Paymob</option>
+                <option value="instapay">InstaPay</option>
+                <option value="vodafone_cash">Vodafone Cash</option>
+                <option value="bank">تحويل بنكي</option>
+                <option value="cod">الدفع عند الاستلام (COD)</option>
+                <option value="credit">آجل</option>
+              </select>
+            </div>
+            <div class="field"><label>الباركود / الكود</label><input id="t-barcode" type="text" value="prod-hunter-pd-25w" /></div>
+            <div class="field"><label>الكمية × السعر</label>
+              <div style="display:flex;gap:8px">
+                <input id="t-qty" type="number" value="1" min="1" />
+                <input id="t-price" type="number" value="320" min="0" />
+              </div>
+            </div>
+            <div class="field"><label>المبلغ المدفوع الآن</label><input id="t-paid" type="number" value="200" min="0" /></div>
+            <div class="field"><label>ملاحظات</label><input id="t-notes" type="text" value="تجربة مخصصة من الاستوديو" /></div>
+          </div>
+          <div style="margin-top:10px"><button class="primary" onclick="sendCustomOrder()">إرسال الأوردر المخصص</button></div>
+        </details>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px;font-size:15px">الأوردرات الأخيرة (Neon Queue + سجل سهل المحلي)</h3>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>رقم الأوردر</th>
+                <th>العميل</th>
+                <th>الطريقة</th>
+                <th>الإجمالي</th>
+                <th>مدفوع / آجل</th>
+                <th>الحالة</th>
+                <th>فاتورة سهل</th>
+                <th>المصدر / الخطأ</th>
+                <th>إجراء</th>
+              </tr>
+            </thead>
+            <tbody id="orders-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: HOURLY RECONCILER -->
+    <section id="tab-audit" class="hidden">
+      <div class="card" style="margin-bottom:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div>
+            <h3 style="margin:0 0 4px">🕵️ الأدمنستريتور المراجع التلقائي (كل ساعة)</h3>
+            <small style="color:var(--muted)">يراجع كل أوردرات Joe Store خلال الفترة الماضية، يكتشف أي عملية ناقصة أو اتوقفت في النص أو فشلت، ويعيد جدولتها لتتنفذ تلقائياً بدون أي تكرار.</small>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input id="audit-mins" type="number" value="60" min="5" style="width:90px" title="دقائق المراجعة" />
+            <button class="amber" onclick="runReconcileNow()">🔍 راجع واستعد الناقص الآن</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px;font-size:15px">سجل عمليات المراجعة</h3>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>الوقت</th>
+                <th>النوع</th>
+                <th>فُحصت</th>
+                <th>ناقص أُضيف</th>
+                <th>معلق أُعيد</th>
+                <th>فاشل أُعيد</th>
+                <th>مكتمل</th>
+                <th>الملخص</th>
+              </tr>
+            </thead>
+            <tbody id="audits-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: SETTINGS & LOGS -->
+    <section id="tab-settings" class="hidden">
+      <div class="grid-2">
+        <div class="card">
+          <h3 style="margin:0 0 12px;font-size:15px">إعدادات سهل والمزامنة</h3>
+          <div class="field" style="margin-bottom:8px"><label>رابط السيرفر (Next.js / Neon Queue)</label><input id="cfg-server" type="text" dir="ltr" /></div>
+          <div class="field" style="margin-bottom:8px"><label>توكن الـ Agent (SAHL_AGENT_TOKEN)</label><input id="cfg-token" type="password" dir="ltr" placeholder="******** (اتركه كما هو للحفاظ عليه)" /></div>
+          <div class="field" style="margin-bottom:8px"><label>مسار برنامج سهل (Sahl.exe)</label><input id="cfg-exe" type="text" dir="ltr" /></div>
+          <div class="grid-2">
+            <div class="field"><label>مستخدم سهل</label><input id="cfg-user" type="text" /></div>
+            <div class="field"><label>كلمة مرور سهل (اختياري للنسخة التجريبية)</label><input id="cfg-pass" type="password" placeholder="اتركها فارغة إن لم توجد" /></div>
+          </div>
+          <div class="grid-2" style="margin-top:8px">
+            <div class="field"><label>معدل السحب (ثانية)</label><input id="cfg-poll" type="number" min="1" /></div>
+            <div class="field"><label>معدل المراجعة التلقائية (دقيقة)</label><input id="cfg-reconcile" type="number" min="5" /></div>
+            <div class="field"><label>انتظار خمول الكاشير (ثانية، 0=فوري)</label><input id="cfg-idle" type="number" min="0" /></div>
+            <div class="field"><label>سياسة الطلبات غير المدفوعة (unpaid)</label>
+              <select id="cfg-unpaid">
+                <option value="credit">تسجيلها آجل على العميل حتى التحصيل</option>
+                <option value="paid_to_treasury">تسجيلها مدفوعة مباشرة في الخزينة</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" style="margin-top:8px"><label>العميل الموحّد للدفع الكامل</label><input id="cfg-default-cust" type="text" /></div>
+          <div class="field" style="margin-top:8px"><label>تاريخ بداية سحب الأوردرات الجديدة فقط (Baseline ISO)</label><input id="cfg-baseline" type="text" dir="ltr" /></div>
+          <div style="display:flex;gap:14px;margin-top:10px;flex-wrap:wrap">
+            <label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input id="cfg-noprint" type="checkbox" style="width:auto" /> حفظ بدون طباعة (F9)</label>
+            <label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input id="cfg-autopull" type="checkbox" style="width:auto" /> سحب تلقائي من Joe Store Neon</label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin:0 0 12px;font-size:15px">ربط طرق الدفع بأسماء الخزائن في سهل</h3>
+          <small style="color:var(--muted);display:block;margin-bottom:10px">اكتب اسم الخزينة بالظبط كما هو ظاهر في شاشة <strong>سداد F11</strong> داخل سهل (مثلاً لو عملت خزينة باسم <code>Paymob</code> أو <code>فودافون كاش</code> حطه هنا).</small>
+          <div id="treasury-fields"></div>
+          <div style="margin-top:14px"><button class="primary" onclick="saveSettings()">💾 حفظ كل الإعدادات</button></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h3 style="margin:0 0 8px;font-size:15px">السجل المباشر (agent.log)</h3>
+        <div id="log-box" class="log-box"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- TOOL PICKER MODAL -->
+  <div id="tool-modal" class="modal-bg hidden" onclick="if(event.target===this) closeToolModal()">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3 style="margin:0">➕ اختر أداة مؤكدة من أدوات سهل لإضافتها كخطوة</h3>
+        <button onclick="closeToolModal()">إغلاق</button>
+      </div>
+      <div id="tool-palette" class="tool-grid"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    let STATE = null;
+    let DRAFT_WFS = [];
+    let SELECTED_WF_ID = null;
+    let DIRTY_WF = false;
+    const VARS = ["{{orderNumber}}", "{{customerName}}", "{{customerPhone}}", "{{customerAddress}}", "{{paymentMethod}}", "{{paidAmount}}", "{{remainingAmount}}", "{{totalAmount}}", "{{targetAccountName}}", "{{defaultOnlineCustomer}}", "{{notes}}"];
+    const METHOD_LABELS = { paymob: "Paymob (بطاقة)", card: "بطاقة إئتمان", vodafone_cash: "فودافون كاش", instapay: "إنستا باي", bank: "تحويل بنكي", cod: "دفع عند الاستلام", cash: "نقدي" };
+
+    function toast(msg, isErr = false) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.className = "toast" + (isErr ? " err" : "");
+      clearTimeout(window.__t);
+      window.__t = setTimeout(() => el.classList.add("hidden"), 3500);
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === name));
+      ["builder", "orders", "audit", "settings"].forEach(k => {
+        document.getElementById("tab-" + k).classList.toggle("hidden", k !== name);
+      });
+    }
+
+    async function api(path, opts) {
+      const res = await fetch(path, opts);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+      return data;
+    }
+
+    async function refreshState() {
+      try {
+        const data = await api("/api/ui/state");
+        const firstLoad = !STATE;
+        STATE = data;
+        if (firstLoad || !DIRTY_WF) {
+          DRAFT_WFS = JSON.parse(JSON.stringify(data.workflows || []));
+          if (!SELECTED_WF_ID && DRAFT_WFS.length) SELECTED_WF_ID = DRAFT_WFS[0].id;
+        }
+        renderTopbar();
+        document.getElementById("tool-count").textContent = (data.tools || []).length;
+        renderWorkflowList();
+        if (firstLoad || !DIRTY_WF) renderWorkflowEditor();
+        else updateLiveStepStatuses();
+        renderOrders();
+        renderAudits();
+        if (firstLoad) fillSettingsForm();
+        document.getElementById("log-box").textContent = (data.logs || []).join("\n");
+        const lb = document.getElementById("log-box");
+        lb.scrollTop = lb.scrollHeight;
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function renderTopbar() {
+      const s = STATE.sahl || {};
+      const ps = document.getElementById("pill-sahl");
+      const labels = { running: "سهل: يعمل ✅", login: "سهل: شاشة دخول 🔐", trial: "سهل: تجريبي 🧪", closed: "سهل: مقفول ⛔" };
+      ps.textContent = labels[s.state] || "سهل: غير معروف";
+      ps.className = "pill " + (s.state === "running" ? "ok" : s.state === "closed" ? "err" : "warn");
+
+      const pj = document.getElementById("pill-joe");
+      const okJoe = STATE.server && STATE.server.ok && STATE.server.joeStoreConnected;
+      pj.textContent = okJoe ? "Joe Store Neon: متصل ✅" : "Joe Store: " + ((STATE.server && STATE.server.error) || "غير متصل");
+      pj.className = "pill " + (okJoe ? "ok" : "err");
+
+      const c = (STATE.server && STATE.server.counts) || {};
+      const pq = document.getElementById("pill-queue");
+      pq.textContent = `معلق: ${c.pending || 0} | مكتمل: ${c.synced || 0} | فاشل: ${c.failed || 0}`;
+      pq.className = "pill " + ((c.failed || 0) > 0 ? "err" : (c.pending || 0) > 0 ? "warn" : "ok");
+
+      const secs = Math.max(0, Math.round((STATE.nextReconcileTs || 0) - Date.now() / 1000));
+      const mm = String(Math.floor(secs / 60)).padStart(2, "0");
+      const ss = String(secs % 60).padStart(2, "0");
+      document.getElementById("pill-next-audit").textContent = `المراجعة القادمة: ${mm}:${ss}`;
+      document.getElementById("btn-pause").textContent = STATE.paused ? "▶ استئناف البوت" : "⏸ إيقاف مؤقت";
+    }
+
+    function renderWorkflowList() {
+      const box = document.getElementById("wf-list");
+      box.innerHTML = DRAFT_WFS.map(wf => `
+        <div class="wf-item ${wf.id === SELECTED_WF_ID ? "active" : ""}" onclick="selectWorkflow('${esc(wf.id)}')">
+          <h4>${esc(wf.name)}</h4>
+          <small>${esc(wf.description || "")}</small>
+          <small style="color:#6ee7b7;margin-top:4px">${(wf.steps || []).length} خطوة • ${wf.enabled !== false ? "مفعّلة" : "معطّلة"}</small>
+        </div>
+      `).join("");
+    }
+
+    function selectWorkflow(id) {
+      SELECTED_WF_ID = id;
+      renderWorkflowList();
+      renderWorkflowEditor();
+    }
+
+    function getSelectedWf() {
+      return DRAFT_WFS.find(w => w.id === SELECTED_WF_ID) || null;
+    }
+
+    function toolMeta(toolName) {
+      return (STATE.tools || []).find(t => t.tool === toolName) || { label: toolName, category: "", description: "", params: [] };
+    }
+
+    function markDirty() {
+      DIRTY_WF = true;
+    }
+
+    function renderWorkflowEditor() {
+      const wf = getSelectedWf();
+      const box = document.getElementById("wf-editor");
+      if (!wf) { box.innerHTML = "<p style='color:var(--muted)'>اختر مهمة من القائمة أو أنشئ مهمة جديدة.</p>"; return; }
+
+      const lastRun = STATE.lastRun && STATE.lastRun.workflowId === wf.id ? STATE.lastRun : null;
+      const runMap = {};
+      if (lastRun && lastRun.steps) lastRun.steps.forEach(s => { runMap[s.id] = s; });
+
+      const stepsHtml = (wf.steps || []).map((st, idx) => {
+        const meta = toolMeta(st.tool);
+        const rs = runMap[st.id];
+        const cls = ["step-card", st.enabled === false ? "disabled" : "", rs ? ("run-" + rs.status) : ""].join(" ");
+        const paramsHtml = (meta.params || []).map(p => {
+          const val = (st.params && st.params[p.key] !== undefined) ? st.params[p.key] : p.default;
+          let input = "";
+          if (p.type === "select") {
+            input = `<select onchange="updateParam(${idx}, '${esc(p.key)}', this.value)">` +
+              (p.options || []).map(o => `<option value="${esc(o.value)}" ${String(val) === String(o.value) ? "selected" : ""}>${esc(o.label)}</option>`).join("") +
+              `</select>`;
+          } else if (p.type === "boolean") {
+            input = `<label style="display:flex;gap:6px;align-items:center;cursor:pointer;margin-top:6px"><input type="checkbox" style="width:auto" ${val ? "checked" : ""} onchange="updateParam(${idx}, '${esc(p.key)}', this.checked)" /> مفعّل</label>`;
+          } else if (p.type === "textarea") {
+            input = `<textarea id="param-${idx}-${esc(p.key)}" rows="2" oninput="updateParam(${idx}, '${esc(p.key)}', this.value)">${esc(val)}</textarea>` +
+              `<div class="chips">${VARS.map(v => `<span class="chip" onclick="appendVar(${idx}, '${esc(p.key)}', '${v}')">${v}</span>`).join("")}</div>`;
+          } else if (p.type === "number") {
+            input = `<input type="number" step="any" value="${esc(val)}" oninput="updateParam(${idx}, '${esc(p.key)}', Number(this.value))" />`;
+          } else {
+            input = `<input id="param-${idx}-${esc(p.key)}" type="text" value="${esc(val)}" oninput="updateParam(${idx}, '${esc(p.key)}', this.value)" />`;
+          }
+          return `<div class="field"><label>${esc(p.label)}</label>${input}</div>`;
+        }).join("");
+
+        return `
+          <div class="${cls}" data-step-id="${esc(st.id)}">
+            <div class="step-top">
+              <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:220px">
+                <div class="step-num">${idx + 1}</div>
+                <div style="flex:1">
+                  <input type="text" value="${esc(st.label || meta.label)}" oninput="updateStepLabel(${idx}, this.value)" style="font-weight:700;padding:5px 8px" />
+                  <div style="margin-top:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                    <span class="step-badge">${esc(st.tool)}</span>
+                    <small style="color:var(--muted)">${esc(meta.description || "")}</small>
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex;gap:5px;align-items:center">
+                <button class="sm" title="تفعيل/تعطيل" onclick="toggleStep(${idx})">${st.enabled === false ? "تفعيل" : "تعطيل"}</button>
+                <button class="sm" title="فوق" onclick="moveStep(${idx}, -1)" ${idx === 0 ? "disabled" : ""}>↑</button>
+                <button class="sm" title="تحت" onclick="moveStep(${idx}, 1)" ${idx === wf.steps.length - 1 ? "disabled" : ""}>↓</button>
+                <button class="sm" title="تكرار" onclick="dupStep(${idx})">⧉</button>
+                <button class="sm danger" title="حذف" onclick="delStep(${idx})">✕</button>
+              </div>
+            </div>
+            ${paramsHtml ? `<div class="step-params">${paramsHtml}</div>` : ""}
+            ${rs && rs.message ? `<div class="step-status-msg">[${esc(rs.status)}] ${esc(rs.message)} (${rs.durationMs || 0}ms)</div>` : ""}
+          </div>
+          ${idx < wf.steps.length - 1 ? `<div class="step-arrow">↓</div>` : ""}
+        `;
+      }).join("");
+
+      box.innerHTML = `
+        <div class="wf-header">
+          <div style="flex:1;min-width:260px">
+            <input type="text" value="${esc(wf.name)}" oninput="updateWfField('name', this.value)" style="font-size:16px;font-weight:800;margin-bottom:6px" />
+            <input type="text" value="${esc(wf.description || "")}" oninput="updateWfField('description', this.value)" placeholder="وصف المهمة..." />
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="primary" onclick="saveWorkflows()">💾 حفظ التعديلات</button>
+            <button class="blue" onclick="runSelectedWorkflow()">▶ تشغيل الآن</button>
+            <button onclick="openToolModal()">+ إضافة خطوة</button>
+            <button class="danger" onclick="deleteSelectedWorkflow()">🗑 حذف المهمة</button>
+          </div>
+        </div>
+        ${lastRun ? `<div class="step-status-msg" style="margin-bottom:12px">آخر تشغيل: <strong>${esc(lastRun.status)}</strong> ${lastRun.invoiceNumber ? `• فاتورة #${esc(lastRun.invoiceNumber)}` : ""} ${lastRun.error ? `• خطأ: ${esc(lastRun.error)}` : ""}</div>` : ""}
+        <div>${stepsHtml || "<p style='color:var(--muted)'>لا توجد خطوات — اضغط + إضافة خطوة.</p>"}</div>
+        <div style="margin-top:14px;text-align:center">
+          <button class="primary" onclick="openToolModal()">+ إضافة خطوة جديدة في آخر المهمة</button>
+        </div>
+      `;
+    }
+
+    function updateLiveStepStatuses() {
+      const wf = getSelectedWf();
+      if (!wf || !STATE.lastRun || STATE.lastRun.workflowId !== wf.id) return;
+      STATE.lastRun.steps.forEach(rs => {
+        const el = document.querySelector(`[data-step-id="${rs.id}"]`);
+        if (!el) return;
+        el.classList.remove("run-running", "run-done", "run-failed", "run-pending");
+        el.classList.add("run-" + rs.status);
+      });
+    }
+
+    function updateWfField(k, v) { const wf = getSelectedWf(); if (!wf) return; wf[k] = v; markDirty(); renderWorkflowList(); }
+    function updateStepLabel(i, v) { getSelectedWf().steps[i].label = v; markDirty(); }
+    function updateParam(i, k, v) { const s = getSelectedWf().steps[i]; s.params = s.params || {}; s.params[k] = v; markDirty(); }
+    function appendVar(i, k, v) {
+      const el = document.getElementById(`param-${i}-${k}`);
+      if (!el) return;
+      el.value = (el.value ? el.value + " " : "") + v;
+      updateParam(i, k, el.value);
+    }
+    function toggleStep(i) { const s = getSelectedWf().steps[i]; s.enabled = s.enabled === false ? true : false; markDirty(); renderWorkflowEditor(); }
+    function moveStep(i, d) {
+      const arr = getSelectedWf().steps;
+      const j = i + d;
+      if (j < 0 || j >= arr.length) return;
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+      markDirty();
+      renderWorkflowEditor();
+    }
+    function dupStep(i) {
+      const arr = getSelectedWf().steps;
+      const copy = JSON.parse(JSON.stringify(arr[i]));
+      copy.id = "st-" + Date.now();
+      arr.splice(i + 1, 0, copy);
+      markDirty();
+      renderWorkflowEditor();
+    }
+    function delStep(i) { getSelectedWf().steps.splice(i, 1); markDirty(); renderWorkflowEditor(); }
+
+    function addNewWorkflow() {
+      const id = "custom_" + Date.now();
+      DRAFT_WFS.push({
+        id,
+        name: "مهمة مخصصة جديدة",
+        description: "عدل الخطوات واضغط حفظ التعديلات",
+        trigger: "manual",
+        enabled: true,
+        steps: [
+          { id: "st-" + Date.now() + "1", tool: "ensure_sahl_running", label: "التأكد من تشغيل سهل", enabled: true, params: { waitSeconds: 20 } },
+          { id: "st-" + Date.now() + "2", tool: "open_tab", label: "فتح تبويب بيع | جديد", enabled: true, params: { tab: "sale" } },
+        ]
+      });
+      SELECTED_WF_ID = id;
+      markDirty();
+      renderWorkflowList();
+      renderWorkflowEditor();
+    }
+
+    function deleteSelectedWorkflow() {
+      if (!confirm("متأكد من حذف المهمة؟")) return;
+      DRAFT_WFS = DRAFT_WFS.filter(w => w.id !== SELECTED_WF_ID);
+      SELECTED_WF_ID = DRAFT_WFS[0]?.id || null;
+      markDirty();
+      renderWorkflowList();
+      renderWorkflowEditor();
+    }
+
+    function openToolModal() {
+      const grid = document.getElementById("tool-palette");
+      grid.innerHTML = (STATE.tools || []).map(t => `
+        <div class="tool-card" onclick="addToolStep('${esc(t.tool)}')">
+          <small style="color:#6ee7b7">${esc(t.category)}</small>
+          <h5>${esc(t.label)}</h5>
+          <small>${esc(t.description)}</small>
+          <small style="font-family:monospace;color:#93c5fd;direction:ltr;margin-top:5px">${esc(t.tool)}</small>
+        </div>
+      `).join("");
+      document.getElementById("tool-modal").classList.remove("hidden");
+    }
+    function closeToolModal() { document.getElementById("tool-modal").classList.add("hidden"); }
+
+    function addToolStep(toolName) {
+      const meta = toolMeta(toolName);
+      const params = {};
+      (meta.params || []).forEach(p => { params[p.key] = p.default; });
+      getSelectedWf().steps.push({ id: "st-" + Date.now(), tool: toolName, label: meta.label, enabled: true, params });
+      markDirty();
+      closeToolModal();
+      renderWorkflowEditor();
+    }
+
+    async function saveWorkflows() {
+      try {
+        await api("/api/ui/workflows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workflows: DRAFT_WFS }) });
+        DIRTY_WF = false;
+        toast("تم حفظ التعديلات في workflows.json ✅");
+        refreshState();
+      } catch (e) { toast(e.message, true); }
+    }
+
+    async function runSelectedWorkflow() {
+      if (DIRTY_WF) await saveWorkflows();
+      try {
+        await api("/api/ui/run-workflow", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workflowId: SELECTED_WF_ID }) });
+        toast("بدأ تنفيذ المهمة على سهل... 🚀");
+      } catch (e) { toast(e.message, true); }
+    }
+
+    async function togglePause() {
+      const res = await api("/api/ui/toggle-pause", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paused: !STATE.paused }) });
+      toast(res.paused ? "تم إيقاف البوت مؤقتاً" : "تم استئناف البوت ✅");
+      refreshState();
+    }
+
+    async function pullJoeStore() {
+      try {
+        const res = await api("/api/ui/pull-joe-store", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+        toast(res.message || "تم فحص Joe Store");
+        refreshState();
+      } catch (e) { toast(e.message, true); }
+    }
+
+    async function runReconcileNow() {
+      const mins = Number(document.getElementById("audit-mins")?.value || 60);
+      try {
+        const res = await api("/api/ui/reconcile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lookbackMinutes: mins }) });
+        toast((res.audit && res.audit.summary) || "تمت المراجعة ✅");
+        refreshState();
+      } catch (e) { toast(e.message, true); }
+    }
+
+    function renderOrders() {
+      const c = (STATE.server && STATE.server.counts) || {};
+      document.getElementById("order-stats").innerHTML = `
+        <div class="stat"><div class="val" style="color:#fcd34d">${c.pending || 0}</div><div class="lbl">قيد الانتظار</div></div>
+        <div class="stat"><div class="val" style="color:#93c5fd">${c.claimed || 0}</div><div class="lbl">جاري التنفيذ</div></div>
+        <div class="stat"><div class="val">${c.synced || 0}</div><div class="lbl">مكتمل في سهل</div></div>
+        <div class="stat"><div class="val" style="color:#fca5a5">${c.failed || 0}</div><div class="lbl">فشل / يحتاج مراجعة</div></div>
+      `;
+
+      const localMap = {};
+      (STATE.localOrders || []).forEach(o => { localMap[o.orderId] = o; });
+      const rows = (STATE.server && STATE.server.orders) || [];
+      document.getElementById("orders-tbody").innerHTML = rows.length ? rows.map(o => {
+        const lo = localMap[o.orderId];
+        return `
+          <tr>
+            <td dir="ltr">${esc(o.orderNumber || o.orderId)}</td>
+            <td>${esc(o.customerName || "—")}<br><small style="color:var(--muted)" dir="ltr">${esc(o.customerPhone || "")}</small></td>
+            <td>${esc(o.paymentMethod)}</td>
+            <td>${Number(o.totalAmount || 0)}</td>
+            <td>${Number(o.paidAmount || 0)} / <span style="color:#fcd34d">${Number(o.remainingAmount || 0)}</span></td>
+            <td><span class="badge ${esc(o.status)}">${esc(o.status)}</span></td>
+            <td>${o.sahlInvoiceNumber ? "#" + esc(o.sahlInvoiceNumber) : "—"}${lo && lo.treasuryUsed ? `<br><small style="color:#6ee7b7">${esc(lo.treasuryUsed)}</small>` : ""}</td>
+            <td><small>${esc(o.source || "")}${o.lastError ? `<br><span style="color:#fca5a5">${esc(o.lastError)}</span>` : ""}</small></td>
+            <td>${o.status === "failed" || o.status === "claimed" || o.status === "skipped" ? `<button class="sm" onclick="retryOrder('${esc(o.orderId)}')">إعادة</button>` : ""}</td>
+          </tr>
+        `;
+      }).join("") : `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:20px">لا توجد أوردرات في الطابور بعد — جرّب أحد السيناريوهات أعلاه أو اسحب من Joe Store.</td></tr>`;
+    }
+
+    async function retryOrder(orderId) {
+      await api("/api/ui/retry-order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId }) });
+      toast("تمت إعادة جدولة الأوردر ✅");
+      refreshState();
+    }
+
+    async function sendScenario(kind) {
+      const ts = String(Date.now()).slice(-5);
+      const base = { orderId: `SIM-${kind.toUpperCase()}-${ts}`, orderNumber: `SIM-${ts}`, source: "studio_test" };
+      const presets = {
+        paymob_full: { ...base, customerName: "سارة محمود", customerPhone: "01112223334", customerAddress: "الشيخ زايد", paymentMethod: "paymob", totalAmount: 320, paidAmount: 320, remainingAmount: 0, notes: "اختبار دفع كامل Paymob", items: [{ barcode: "prod-hunter-pd-25w", code: "JS-0001", quantity: 1, unitPrice: 320 }] },
+        paymob_partial: { ...base, customerName: "أحمد علي", customerPhone: "01001234567", customerAddress: "مدينة نصر", paymentMethod: "paymob", totalAmount: 640, paidAmount: 400, remainingAmount: 240, notes: "اختبار تقسيم Paymob + آجل", items: [{ barcode: "prod-hunter-pd-25w", code: "JS-0001", quantity: 2, unitPrice: 320 }] },
+        pure_credit: { ...base, customerName: "كريم سمير", customerPhone: "01223334445", customerAddress: "مصر الجديدة", paymentMethod: "credit", totalAmount: 320, paidAmount: 0, remainingAmount: 320, notes: "اختبار آجل كامل", items: [{ barcode: "prod-hunter-pd-25w", code: "JS-0001", quantity: 1, unitPrice: 320 }] },
+        instapay_full: { ...base, customerName: "منى طارق", customerPhone: "01554443332", customerAddress: "التجمع الخامس", paymentMethod: "instapay", totalAmount: 320, paidAmount: 320, remainingAmount: 0, notes: "اختبار إنستا باي", items: [{ barcode: "prod-hunter-pd-25w", code: "JS-0001", quantity: 1, unitPrice: 320 }] },
+        vodafone_full: { ...base, customerName: "يوسف عادل", customerPhone: "01066677788", customerAddress: "الدقي", paymentMethod: "vodafone_cash", totalAmount: 320, paidAmount: 320, remainingAmount: 0, notes: "اختبار فودافون كاش", items: [{ barcode: "prod-hunter-pd-25w", code: "JS-0001", quantity: 1, unitPrice: 320 }] },
+        multi_item: { ...base, customerName: "هبة الله", customerPhone: "01199988877", customerAddress: "الهرم", paymentMethod: "paymob", totalAmount: 440, paidAmount: 440, remainingAmount: 0, notes: "اختبار صنفين", items: [{ barcode: "prod-hunter-pd-25w", code: "JS-0001", quantity: 1, unitPrice: 320 }, { barcode: "56867", code: "56867", quantity: 1, unitPrice: 67 }] },
+      };
+      const payload = presets[kind];
+      payload.totalAmount = payload.items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
+      if (kind !== "paymob_partial" && kind !== "pure_credit") payload.paidAmount = payload.totalAmount;
+      payload.remainingAmount = Math.max(0, payload.totalAmount - payload.paidAmount);
+      try {
+        await api("/api/ui/test-order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        toast(`تم إرسال سيناريو ${payload.orderNumber} — هيتنفذ خلال ثواني 🚀`);
+        refreshState();
+      } catch (e) { toast(e.message, true); }
+    }
+
+    async function sendCustomOrder() {
+      const qty = Number(document.getElementById("t-qty").value || 1);
+      const price = Number(document.getElementById("t-price").value || 0);
+      const total = qty * price;
+      const paid = Math.min(total, Math.max(0, Number(document.getElementById("t-paid").value || 0)));
+      const ts = String(Date.now()).slice(-5);
+      const payload = {
+        orderId: `CUSTOM-${ts}`,
+        orderNumber: `CUS-${ts}`,
+        source: "studio_custom",
+        customerName: document.getElementById("t-name").value,
+        customerPhone: document.getElementById("t-phone").value,
+        customerAddress: document.getElementById("t-addr").value,
+        paymentMethod: document.getElementById("t-method").value,
+        totalAmount: total,
+        paidAmount: paid,
+        remainingAmount: Math.max(0, total - paid),
+        notes: document.getElementById("t-notes").value,
+        items: [{ barcode: document.getElementById("t-barcode").value, quantity: qty, unitPrice: price }],
+      };
+      await api("/api/ui/test-order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      toast(`تم إرسال ${payload.orderNumber} ✅`);
+      refreshState();
+    }
+
+    function renderAudits() {
+      const audits = (STATE.server && STATE.server.audits) || STATE.localAudits || [];
+      document.getElementById("audits-tbody").innerHTML = audits.length ? audits.map(a => `
+        <tr>
+          <td dir="ltr">${esc(String(a.createdAt || "").slice(0, 19).replace("T", " "))}</td>
+          <td>${esc(a.runType)}</td>
+          <td>${a.checkedJoeOrders ?? "-"}</td>
+          <td>${a.queuedMissing ?? "-"}</td>
+          <td>${a.requeuedStuck ?? "-"}</td>
+          <td>${a.requeuedFailed ?? "-"}</td>
+          <td>${a.alreadySynced ?? "-"}</td>
+          <td><small>${esc(a.summary)}</small></td>
+        </tr>
+      `).join("") : `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px">لم تُنفَّذ مراجعة بعد — اضغط "راجع الآن".</td></tr>`;
+    }
+
+    function fillSettingsForm() {
+      const c = STATE.config || {};
+      document.getElementById("cfg-server").value = c.server_url || "";
+      document.getElementById("cfg-token").value = c.agent_token || "";
+      document.getElementById("cfg-exe").value = c.sahl_exe_path || "";
+      document.getElementById("cfg-user").value = c.sahl_user || "مدير النظام";
+      document.getElementById("cfg-pass").value = c.sahl_password || "";
+      document.getElementById("cfg-poll").value = c.poll_interval_seconds ?? 3;
+      document.getElementById("cfg-reconcile").value = c.reconcile_interval_minutes ?? 60;
+      document.getElementById("cfg-idle").value = c.idle_seconds_required ?? 0;
+      document.getElementById("cfg-unpaid").value = c.unpaid_policy || "credit";
+      document.getElementById("cfg-default-cust").value = c.default_online_customer || "عميل أونلاين Joe Store";
+      document.getElementById("cfg-baseline").value = c.baseline_since_iso || "";
+      document.getElementById("cfg-noprint").checked = c.save_without_print !== false;
+      document.getElementById("cfg-autopull").checked = c.auto_pull_joe_store !== false;
+
+      const tmap = c.treasury_map || {};
+      document.getElementById("treasury-fields").innerHTML = Object.keys(METHOD_LABELS).map(k => `
+        <div class="field" style="margin-bottom:8px">
+          <label>${METHOD_LABELS[k]} (<code>${k}</code>)</label>
+          <input id="tm-${k}" type="text" value="${esc(tmap[k] || "")}" />
+        </div>
+      `).join("");
+    }
+
+    async function saveSettings() {
+      const tmap = {};
+      Object.keys(METHOD_LABELS).forEach(k => { tmap[k] = document.getElementById("tm-" + k).value.trim(); });
+      const patch = {
+        server_url: document.getElementById("cfg-server").value.trim(),
+        agent_token: document.getElementById("cfg-token").value.trim(),
+        sahl_exe_path: document.getElementById("cfg-exe").value.trim(),
+        sahl_user: document.getElementById("cfg-user").value.trim(),
+        sahl_password: document.getElementById("cfg-pass").value,
+        poll_interval_seconds: Number(document.getElementById("cfg-poll").value || 3),
+        reconcile_interval_minutes: Number(document.getElementById("cfg-reconcile").value || 60),
+        idle_seconds_required: Number(document.getElementById("cfg-idle").value || 0),
+        unpaid_policy: document.getElementById("cfg-unpaid").value,
+        default_online_customer: document.getElementById("cfg-default-cust").value.trim(),
+        baseline_since_iso: document.getElementById("cfg-baseline").value.trim(),
+        save_without_print: document.getElementById("cfg-noprint").checked,
+        auto_pull_joe_store: document.getElementById("cfg-autopull").checked,
+        treasury_map: tmap,
+      };
+      await api("/api/ui/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+      toast("تم حفظ الإعدادات ✅");
+      refreshState();
+    }
+
+    refreshState();
+    setInterval(refreshState, 2000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "orderId": "JOE-TEST-0002",
+  "orderNumber": "JS-1002",
+  "source": "joe_store",
+  "customerName": "محمد حسن",
+  "customerPhone": "01234567890",
+  "customerAddress": "الدقي - الجيزة",
+  "paymentMethod": "paymob",
+  "totalAmount": 320,
+  "paidAmount": 320,
+  "remainingAmount": 0,
+  "notes": "طلب تجريبي مدفوع بالكامل عبر Paymob",
+  "items": [
+    {
+      "barcode": "prod-hunter-pd-25w",
+      "code": "JS-0001",
+      "name": "رأس شاحن جداري سريع بمنفذ Type-C PD بقوة 25W HUNTER",
+      "quantity": 1,
+      "unitPrice": 320
+    }
+  ]
+}
