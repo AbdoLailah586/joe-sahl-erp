@@ -27,3 +27,13 @@ scratch/
 npm-debug.log*
 tsconfig.tsbuildinfo
 next-env.d.ts
+
+# Sahl Desktop Agent runtime secrets, local state, caches & release build
+sahl-desktop-agent/config.json
+sahl-desktop-agent/agent_state.db
+sahl-desktop-agent/agent_state.db-wal
+sahl-desktop-agent/agent_state.db-shm
+sahl-desktop-agent/agent.log
+/dist-release/
+__pycache__/
+*.py[cod]
