@@ -494,7 +494,7 @@ class WorkflowEngine:
                         act = str(ctx.get("actionType") or "sale")
                         if act == "stocktake":
                             rev.set_item_snapshot_absolute(order.get("items") or [])
-                        elif act == "create_item":
+                        elif act in ("create_item", "stock_adjust"):
                             pass
                         elif run_state["invoiceNumber"]:
                             direction = 1 if act in ("cancel_sale", "sales_return", "purchase") else -1
@@ -799,7 +799,8 @@ class WorkflowEngine:
             rev = self.reverse_sync_getter() if self.reverse_sync_getter else None
             if not rev:
                 return "محرك المزامنة العكسية غير متصل"
-            r = rev.sync_invoices_via_ui(rev_cfg)
+            inv_cfg = {**rev_cfg, "internal_transfer_accounts": cfg.get("internal_transfer_accounts") or []}
+            r = rev.sync_invoices_via_ui(inv_cfg)
             return f"تمت قراءة {r.get('rows', 0)} فاتورة • تغييرات: {r.get('queued', 0)}"
 
         if tool == "sync_accounts_from_sahl":

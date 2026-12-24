@@ -73,12 +73,51 @@ def init_reverse_tables(conn: sqlite3.Connection) -> None:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sync_meta (
+            meta_key TEXT PRIMARY KEY,
+            meta_value TEXT NOT NULL,
+            updated_at REAL NOT NULL
+        )
+        """
+    )
     conn.commit()
 
 
 def _hash_payload(obj: dict[str, Any]) -> str:
     canonical = json.dumps(obj, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
+
+
+def _norm_ar(text: str) -> str:
+    s = str(text or "").strip().lower()
+    for ch in ("\u064b", "\u064c", "\u064d", "\u064e", "\u064f", "\u0650", "\u0651", "\u0652", "\u0670", "\u0640"):
+        s = s.replace(ch, "")
+    return (
+        s.replace("أ", "ا")
+        .replace("إ", "ا")
+        .replace("آ", "ا")
+        .replace("ٱ", "ا")
+        .replace("ى", "ي")
+        .replace("ة", "ه")
+        .replace("ؤ", "و")
+        .replace("ئ", "ي")
+    )
+
+
+def _is_internal_account(account_name: str, cfg: dict[str, Any]) -> bool:
+    norm = _norm_ar(account_name)
+    if not norm:
+        return False
+    raw_list = list(cfg.get("internal_transfer_accounts") or []) + [
+        "حساب الشيخ",
+        "صاحب المحل",
+        "تحويل بين الفروع",
+        "تحويل فرع الجملة",
+        "تحويل الفرع الأساسي",
+    ]
+    return any((ne := _norm_ar(entry)) and (norm == ne or ne in norm or norm in ne) for entry in raw_list)
 
 
 def _pick(row: dict[str, str], keys: list[str]) -> str:
@@ -385,6 +424,17 @@ class ReverseSyncEngine:
             return {"rows": 0, "queued": 0, "skipped": "disabled"}
 
         rows = self.controller.read_items_grid()
+        with self.db_lock:
+            meta_row = self.conn.execute(
+                "SELECT meta_value FROM sync_meta WHERE meta_key = 'items_baseline_done'"
+            ).fetchone()
+            snap_count = self.conn.execute(
+                "SELECT COUNT(*) FROM entity_snapshots WHERE entity_type IN ('item_stock', 'item_price')"
+            ).fetchone()[0]
+        # After the very first baseline scan completes, ANY brand-new item bought/added in Sahl
+        # (especially in wholesale) is emitted immediately as 'created' instead of silently swallowed!
+        emit_new_items = (meta_row is not None and meta_row[0] == "1") or int(snap_count or 0) > 0
+
         queued = 0
         for r in rows:
             barcode = _pick(r, ["باركود", "الباركود"])
@@ -413,9 +463,24 @@ class ReverseSyncEngine:
                 payload["avgCost"] = avg_cost
                 payload["lastPurchaseCost"] = last_cost
 
-            if self._record_diff("item_stock" if watch_stock else "item_price", key, payload, echo_suppression_enabled=echo_on):
+            if self._record_diff(
+                "item_stock" if watch_stock else "item_price",
+                key,
+                payload,
+                echo_suppression_enabled=echo_on,
+                emit_initial=emit_new_items,
+            ):
                 queued += 1
-        return {"rows": len(rows), "queued": queued, "mode": "ui_export"}
+
+        if rows and not emit_new_items:
+            with self.db_lock:
+                self.conn.execute(
+                    "INSERT INTO sync_meta(meta_key, meta_value, updated_at) VALUES ('items_baseline_done', '1', ?) "
+                    "ON CONFLICT(meta_key) DO UPDATE SET meta_value='1', updated_at=excluded.updated_at",
+                    (time.time(),),
+                )
+                self.conn.commit()
+        return {"rows": len(rows), "queued": queued, "emitNewItems": emit_new_items, "mode": "ui_export"}
 
     def sync_invoices_via_ui(self, cfg: dict[str, Any]) -> dict[str, Any]:
         echo_on = bool(cfg.get("echo_suppression_enabled", True))
@@ -423,25 +488,75 @@ class ReverseSyncEngine:
         queued = 0
         seen_inv_nos: set[str] = set()
         seen_dates: set[str] = set()
+        data_row_idx = -1
         for r in rows:
             inv_no = _pick(r, ["رقم الفاتورة", "رقم"])
             if not inv_no or not any(ch.isdigit() for ch in inv_no):
                 continue
+            data_row_idx += 1
             date_val = _pick(r, ["التاريخ"])
+            account_name = _pick(r, ["الحساب"])
             seen_inv_nos.add(inv_no)
             if date_val:
                 seen_dates.add(date_val)
-            payload = {
+            payload: dict[str, Any] = {
                 "invoiceNumber": inv_no,
                 "date": date_val,
                 "time": _pick(r, ["الوقت"]),
-                "accountName": _pick(r, ["الحساب"]),
+                "accountName": account_name,
                 "paymentType": _pick(r, ["طريقة السداد"]),
                 "qty": parse_num(_pick(r, ["كمية", "الكمية"])),
                 "discount": parse_num(_pick(r, ["خصم"])),
                 "total": parse_num(_pick(r, ["النهائى", "الإجمالى"])),
                 "paidCash": parse_num(_pick(r, ["مسدد نقدا", "المسدد"])),
             }
+            # Read line-item details ONLY for internal transfer invoices (e.g. 'حساب الشيخ')
+            # that are new or whose header changed, so regular sales sync stays fast!
+            if _is_internal_account(account_name, cfg):
+                header_hash = _hash_payload(payload)
+                with self.db_lock:
+                    prev_inv = self.conn.execute(
+                        "SELECT payload_json FROM entity_snapshots WHERE entity_type = 'sales_invoice' AND entity_key = ?",
+                        (inv_no,),
+                    ).fetchone()
+                prev_header_hash = ""
+                prev_lines: list[dict[str, Any]] = []
+                if prev_inv:
+                    try:
+                        prev_obj = json.loads(prev_inv[0])
+                        prev_lines = list(prev_obj.get("lines") or [])
+                        prev_hdr = {k: v for k, v in prev_obj.items() if k != "lines"}
+                        prev_header_hash = _hash_payload(prev_hdr)
+                    except Exception:
+                        prev_header_hash = ""
+                if prev_header_hash != header_hash or not prev_lines:
+                    try:
+                        raw_lines = self.controller.read_invoice_detail_lines(inv_no, row_idx=data_row_idx)
+                        parsed_lines = []
+                        for lr in raw_lines:
+                            l_bc = _pick(lr, ["باركود", "الباركود"])
+                            l_code = _pick(lr, ["كود الصنف", "الكود"])
+                            l_item_no = _pick(lr, ["رقم الصنف"])
+                            l_name = _pick(lr, ["اسم الصنف", "الصنف"])
+                            l_qty = parse_num(_pick(lr, ["الكمية", "كمية"]))
+                            if not (l_bc or l_code or l_item_no or l_name) or l_qty <= 0:
+                                continue
+                            parsed_lines.append({
+                                "barcode": l_bc,
+                                "code": l_code,
+                                "itemNumber": l_item_no,
+                                "name": l_name,
+                                "qty": l_qty,
+                                "unitPrice": parse_num(_pick(lr, ["السعر", "سعر البيع", "سعر الوحدة"])),
+                                "lineTotal": parse_num(_pick(lr, ["الإجمالى", "الصافى", "النهائى", "الاجمالى"])),
+                            })
+                        if parsed_lines:
+                            payload["lines"] = parsed_lines
+                            logger.info("Read %d detail line(s) for internal transfer invoice #%s (%s).", len(parsed_lines), inv_no, account_name)
+                    except Exception as det_exc:
+                        logger.warning("Could not read detail lines for transfer invoice #%s: %s", inv_no, det_exc)
+                elif prev_lines:
+                    payload["lines"] = prev_lines
             if self._record_diff("sales_invoice", inv_no, payload, echo_suppression_enabled=echo_on, emit_initial=True):
                 queued += 1
 

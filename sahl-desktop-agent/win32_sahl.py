@@ -617,8 +617,7 @@ class SahlController:
     def read_grid_rows(self, form_hwnd: int, min_width: int = 400, timeout: float = 1.5, pick: str = "largest") -> List[dict[str, str]]:
         """
         Copies a visible TDBGridEh inside form_hwnd via Ctrl+A -> Ctrl+C, restoring clipboard.
-        pick='top' is crucial on TInvoicesForm where the master invoices grid and the bottom
-        line-items detail grid share the exact same width!
+        pick='top' reads the master invoices grid; pick='bottom' reads the line-items detail grid.
         """
         grids = []
         for ch in enum_children(form_hwnd):
@@ -629,7 +628,11 @@ class SahlController:
                     grids.append((w, r.top, ch))
         if not grids:
             raise SahlError("لم يتم العثور على جدول بيانات (TDBGridEh) ظاهر في هذه الشاشة.")
-        if pick == "top":
+        if pick == "bottom":
+            if len(grids) < 2:
+                return []
+            grids.sort(key=lambda t: (-t[1], -t[0]))
+        elif pick == "top":
             grids.sort(key=lambda t: (t[1], -t[0]))
         else:
             grids.sort(key=lambda t: (-t[0], t[1]))
@@ -720,6 +723,52 @@ class SahlController:
             time.sleep(0.8)
         # pick='top' reads the master invoices grid (NOT the bottom items sub-grid!)
         return self.read_grid_rows(form, pick="top")
+
+    def read_invoice_detail_lines(
+        self,
+        invoice_number: str,
+        row_idx: Optional[int] = None,
+    ) -> List[dict[str, str]]:
+        """
+        Selects a specific invoice row in TInvoicesForm's top master grid and copies the
+        bottom detail TDBGridEh (line items: barcode, code, name, qty, price, total).
+        Used only for internal inter-branch transfer invoices (e.g. 'حساب الشيخ').
+        """
+        target_no = str(invoice_number or "").strip()
+        if not target_no:
+            return []
+        _pid, mh = self.find_main_window()
+        self.focus_main_window(mh, make_topmost=True)
+        ivf = self.open_tab(mh, "invoices")
+
+        grids = sorted(
+            [(get_rect(c).top, c) for c in enum_children(ivf) if is_visible(c) and get_class(c) == "TDBGridEh"],
+            key=lambda t: t[0],
+        )
+        if len(grids) < 2:
+            return []
+        top_grid = grids[0][1]
+
+        if row_idx is None:
+            rows = self.read_grid_rows(ivf, pick="top")
+            data_rows = [r for r in rows if any(ch.isdigit() for ch in str(r.get("رقم الفاتورة") or ""))]
+            row_idx = next(
+                (i for i, r in enumerate(data_rows) if str(r.get("رقم الفاتورة") or "").strip() == target_no),
+                -1,
+            )
+        if row_idx < 0:
+            return []
+
+        gr = get_rect(top_grid)
+        real_click_point((gr.left + gr.right) // 2, gr.top + 48)
+        time.sleep(0.12)
+        send_ctrl_key(VK_HOME)
+        time.sleep(0.15)
+        for _ in range(row_idx):
+            press_key(top_grid, VK_DOWN, delay=0.03)
+            time.sleep(0.05)
+        time.sleep(0.35)
+        return self.read_grid_rows(ivf, pick="bottom", timeout=1.2)
 
     def read_accounts_grid(self) -> List[dict[str, str]]:
         _pid, mh = self.find_main_window()

@@ -217,6 +217,9 @@ class AgentRuntime:
             "treasury_map",
             "treasury_fallbacks",
             "reverse_sync",
+            "internal_transfer_accounts",
+            "branches",
+            "stock_merge_mode",
             "baseline_since_iso",
             "enabled",
         ):
@@ -290,16 +293,26 @@ class AgentRuntime:
             }
 
         ctx = self.engine.build_order_context(order)
+        source_tag = str(order.get("source") or "").strip().lower()
         if action_type == "cancel_sale":
             wf_id = "cancel_sales_invoice"
         elif action_type == "sales_return":
             wf_id = "sales_return"
+        elif action_type == "purchase_return":
+            wf_id = "purchase_return"
+        elif action_type == "stock_adjust":
+            wf_id = "stock_adjust"
         elif action_type == "purchase":
-            wf_id = "purchase_invoice"
+            if source_tag == "inter_branch_transfer" and self.engine.get_workflow_by_id("transfer_in_retail"):
+                wf_id = "transfer_in_retail"
+            else:
+                wf_id = "purchase_invoice"
         elif action_type == "stocktake":
             wf_id = "stocktake_count"
         elif action_type == "create_item":
             wf_id = "create_sahl_item"
+        elif source_tag == "inter_branch_transfer_out" and self.engine.get_workflow_by_id("transfer_out_wholesale"):
+            wf_id = "transfer_out_wholesale"
         else:
             wf_id = "sale_partial_credit" if ctx["_isCredit"] else "sale_full_payment"
             if not self.engine.get_workflow_by_id(wf_id):
@@ -356,7 +369,7 @@ class AgentRuntime:
                         [cmd_id, "failed", f"سهل غير مفتوح أو غير جاهز للمزامنة العكسية حالياً (الحالة: {live_state})."],
                     )
                     return
-                rev_cfg = self.cfg.get("reverse_sync") or {}
+                rev_cfg = {**(self.cfg.get("reverse_sync") or {}), "internal_transfer_accounts": self.cfg.get("internal_transfer_accounts") or []}
                 rep = self.reverse.run_cycle(rev_cfg, self.cfg.get("authorized_mysql"))
                 self.last_reverse_ts = time.time()
                 self.client.call("sahlAgentCommandAck", [cmd_id, "done", json.dumps(rep, ensure_ascii=False)[:400]])
@@ -425,7 +438,7 @@ class AgentRuntime:
                         if wf and wf.get("enabled", True) and rev_cfg.get("mode", "ui_export") == "ui_export":
                             self.engine.execute_workflow("reverse_sahl_to_server")
                         else:
-                            self.reverse.run_cycle(rev_cfg, self.cfg.get("authorized_mysql"))
+                            self.reverse.run_cycle({**rev_cfg, "internal_transfer_accounts": self.cfg.get("internal_transfer_accounts") or []}, self.cfg.get("authorized_mysql"))
                     except Exception as exc:
                         logger.warning("Reverse sync warning: %s", exc)
 
