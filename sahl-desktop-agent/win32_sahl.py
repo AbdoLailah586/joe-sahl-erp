@@ -1546,6 +1546,415 @@ class SahlController:
             logger.info("New-item save popup handled safely: %s", msgs)
         return {"created": True, "status": "synced", "name": target_name, "barcode": target_bc, "dialogs": msgs}
 
+    def _find_items_search_edit(self, items_form: int) -> Optional[int]:
+        edits = [c for c in enum_children(items_form) if is_visible(c) and is_enabled(c) and get_class(c) == "TEdit"]
+        if not edits:
+            return None
+        edits.sort(key=lambda c: get_rect(c).left, reverse=True)
+        return edits[0]
+
+    def _clear_items_filter(self, items_form: int) -> None:
+        search_edit = self._find_items_search_edit(items_form)
+        if search_edit and get_text(search_edit).strip():
+            ctypes.windll.user32.SendMessageW(search_edit, 0x000C, 0, "")
+            press_key(search_edit, VK_RETURN)
+            time.sleep(0.4)
+
+    def _filter_items_grid(self, items_form: int, query: str) -> List[dict[str, str]]:
+        q = str(query or "").strip()
+        search_edit = self._find_items_search_edit(items_form)
+        if search_edit and q:
+            real_click(search_edit)
+            time.sleep(0.1)
+            ctypes.windll.user32.SendMessageW(search_edit, 0x000C, 0, "")
+            time.sleep(0.08)
+            type_unicode(search_edit, q)
+            time.sleep(0.2)
+            press_key(search_edit, VK_RETURN)
+            time.sleep(0.6)
+        rows = self.read_grid_rows(items_form, pick="largest")
+        return [r for r in rows if (r.get("رقم الصنف") or r.get("اسم الصنف"))]
+
+    def _find_unique_item_match(
+        self,
+        items_form: int,
+        *,
+        barcode: str = "",
+        code: str = "",
+        name: str = "",
+        barcodes: Optional[List[str]] = None,
+    ) -> tuple[Optional[dict[str, str]], str]:
+        """
+        Matches strictly one unique item row by exact barcode, internal code, or exact name.
+        Never returns ambiguous multi-row matches.
+        """
+        seen: set[str] = set()
+        candidates: List[tuple[str, str]] = []
+        for bc in [barcode, *(barcodes or [])]:
+            val = str(bc or "").strip()
+            if val and val not in seen:
+                seen.add(val)
+                candidates.append(("bc", val))
+        if code:
+            cval = str(code).strip()
+            if cval and cval not in seen:
+                seen.add(cval)
+                candidates.append(("code", cval))
+        if name:
+            nval = str(name).strip()
+            if nval and nval not in seen:
+                seen.add(nval)
+                candidates.append(("name", nval))
+
+        for kind, cand in candidates:
+            check_abort()
+            rows = self._filter_items_grid(items_form, cand)
+            exact = []
+            for r in rows:
+                rbc = str(r.get("باركود") or "").strip()
+                rc = str(r.get("كود الصنف 1") or "").strip()
+                rn = str(r.get("اسم الصنف") or "").strip()
+                if (kind == "bc" and rbc == cand) or (kind == "code" and rc == cand) or (kind == "name" and rn == cand):
+                    exact.append(r)
+            if len(exact) == 1:
+                return exact[0], cand
+            if len(exact) > 1:
+                self._clear_items_filter(items_form)
+                raise SahlError(f"توجد {len(exact)} أصناف مطابقة لنفس المفتاح '{cand}' — تم الإيقاف لحماية البيانات.")
+        return None, ""
+
+    def _set_inactive_view(self, items_form: int, show_inactive_only: bool) -> bool:
+        """Toggles 'بحث متقدم' -> 'عرض الأصناف الغير نشطة فقط' so hidden/inactive items can be found/reactivated/deleted."""
+        def _find_cb() -> Optional[int]:
+            return next(
+                (c for c in enum_children(items_form) if is_visible(c) and get_class(c) == "TCheckBox" and "الغير نشطة فقط" in get_text(c)),
+                None,
+            )
+
+        cb = _find_cb()
+        if show_inactive_only and not cb:
+            adv = next(
+                (c for c in enum_children(items_form) if is_visible(c) and get_class(c) == "TsBitBtn" and get_text(c).strip() == "بحث متقدم"),
+                None,
+            )
+            if not adv:
+                return False
+            real_click(adv)
+            wait_until(lambda: _find_cb() is not None, timeout=2.0)
+            cb = _find_cb()
+        if cb:
+            want = 1 if show_inactive_only else 0
+            cur = 1 if ctypes.windll.user32.SendMessageW(cb, 0x00F0, 0, 0) == 1 else 0
+            if cur != want:
+                r = get_rect(cb)
+                real_click_point(r.right - 14, (r.top + r.bottom) // 2)
+                time.sleep(0.45)
+        if not show_inactive_only and _find_cb():
+            adv = next(
+                (c for c in enum_children(items_form) if is_visible(c) and get_class(c) == "TsBitBtn" and get_text(c).strip() == "بحث متقدم"),
+                None,
+            )
+            if adv:
+                real_click(adv)
+                time.sleep(0.25)
+        return True
+
+    def _focus_first_item_row(self, items_form: int) -> None:
+        grids = sorted(
+            [(get_rect(c).right - get_rect(c).left, c) for c in enum_children(items_form) if is_visible(c) and get_class(c) == "TDBGridEh"],
+            reverse=True,
+        )
+        if not grids:
+            raise SahlError("جدول الأصناف (TDBGridEh) غير ظاهر.")
+        gr = get_rect(grids[0][1])
+        real_click_point(gr.left + (gr.right - gr.left) // 2, gr.top + 48)
+        time.sleep(0.25)
+
+    def update_item_in_sahl(
+        self,
+        pid: int,
+        main_hwnd: int,
+        *,
+        name: str = "",
+        barcode: str = "",
+        code: str = "",
+        barcodes: Optional[List[str]] = None,
+        new_name: str = "",
+        sale_price: Optional[float] = None,
+        is_active: Optional[bool] = None,
+    ) -> dict:
+        """
+        Safely updates sale price, item name, and/or 'صنف غير نشط' checkbox inside TItemsForm -> تعديل.
+        Only acts when EXACTLY ONE unique row matches by exact barcode/code/name.
+        """
+        self._ensure_ready_for_navigation(main_hwnd)
+        items_form = self.open_tab(main_hwnd, "items")
+        time.sleep(0.35)
+
+        def _find_card_btn(txt: str) -> Optional[int]:
+            return next(
+                (c for c in enum_children(items_form) if is_visible(c) and get_class(c) == "TsBitBtn" and get_text(c).strip() == txt),
+                None,
+            )
+
+        if _find_card_btn("تراجع"):
+            cancel_b = _find_card_btn("تراجع")
+            if cancel_b:
+                real_click(cancel_b)
+                time.sleep(0.3)
+
+        matched, used_key = self._find_unique_item_match(
+            items_form, barcode=barcode, code=code, name=name, barcodes=barcodes
+        )
+        used_inactive_view = False
+        if not matched:
+            self._clear_items_filter(items_form)
+            if self._set_inactive_view(items_form, True):
+                used_inactive_view = True
+                matched, used_key = self._find_unique_item_match(
+                    items_form, barcode=barcode, code=code, name=name, barcodes=barcodes
+                )
+        if not matched:
+            self._clear_items_filter(items_form)
+            if used_inactive_view:
+                self._set_inactive_view(items_form, False)
+            raise SahlError(f"لم يتم العثور على الصنف في سهل للتعديل: {name or barcode or code}")
+
+        try:
+            self._focus_first_item_row(items_form)
+            edit_btn = _find_card_btn("تعديل")
+            if not edit_btn:
+                raise SahlError("زر 'تعديل' غير موجود في شاشة البضاعة.")
+            real_click(edit_btn)
+            if not wait_until(lambda: _find_card_btn("حفظ") is not None, timeout=3.5):
+                raise SahlError("لم تفتح بطاقة تعديل الصنف داخل شاشة البضاعة.")
+            time.sleep(0.3)
+
+            def _type_dbedit(ctrl_hwnd: int, val: str) -> None:
+                # Real keystrokes (EM_SETSEL + Backspace + type_unicode) trigger Delphi TFieldDataLink
+                # cleanly inside TItemsForm 'تعديل', avoiding 'Dataset not in edit or insert mode.'
+                real_click(ctrl_hwnd)
+                time.sleep(0.1)
+                ctypes.windll.user32.SendMessageW(ctrl_hwnd, 0x00B1, 0, -1)  # EM_SETSEL
+                time.sleep(0.05)
+                press_key(ctrl_hwnd, 0x08)  # VK_BACK
+                time.sleep(0.05)
+                if val:
+                    type_unicode(ctrl_hwnd, val)
+                    time.sleep(0.1)
+
+            fr = get_rect(items_form)
+            card_edits = [c for c in enum_children(items_form) if is_visible(c) and is_enabled(c) and get_class(c) == "TDBEdit"]
+
+            if new_name and str(new_name).strip():
+                name_edits = sorted(
+                    [(get_rect(c).right - get_rect(c).left, c) for c in card_edits if (get_rect(c).right - get_rect(c).left) >= 400 and (get_rect(c).top - fr.top) < 170],
+                    reverse=True,
+                )
+                if name_edits:
+                    _type_dbedit(name_edits[0][1], str(new_name).strip()[:120])
+
+            if sale_price is not None and float(sale_price) >= 0:
+                price_row = sorted(
+                    [(get_rect(c).left, c) for c in card_edits if 165 <= (get_rect(c).top - fr.top) <= 215 and (get_rect(c).right - get_rect(c).left) >= 120],
+                    key=lambda t: t[0],
+                    reverse=True,
+                )
+                if not price_row:
+                    raise SahlError("خانة سعر البيع غير ظاهرة في بطاقة تعديل الصنف.")
+                _type_dbedit(price_row[0][1], format_num(float(sale_price)))
+
+            if is_active is not None:
+                inactive_cb = next(
+                    (
+                        c
+                        for c in enum_children(items_form)
+                        if is_visible(c) and get_class(c) == "TDBCheckBox" and "غير نشط" in get_text(c)
+                    ),
+                    None,
+                )
+                if inactive_cb:
+                    want_inactive = not bool(is_active)
+                    cur_state = bool(ctypes.windll.user32.SendMessageW(inactive_cb, 0x00F0, 0, 0) == 1)  # BM_GETCHECK
+                    if cur_state != want_inactive:
+                        cr = get_rect(inactive_cb)
+                        # RTL TDBCheckBox: checkbox square sits near the right edge
+                        real_click_point(cr.right - 14, (cr.top + cr.bottom) // 2)
+                        time.sleep(0.15)
+
+            save_btn = _find_card_btn("حفظ")
+            if not save_btn:
+                raise SahlError("زر 'حفظ' غير موجود في بطاقة تعديل الصنف.")
+            real_click(save_btn)
+            time.sleep(0.55)
+            msgs = self.dismiss_dialogs(
+                pid,
+                accept=True,
+                timeout=1.2,
+                prefer_buttons=("موافق", "نعم", "OK", "Yes"),
+                main_hwnd=main_hwnd,
+            )
+            if _find_card_btn("تراجع"):
+                press_key(items_form, VK_ESCAPE)
+                time.sleep(0.35)
+                self.dismiss_dialogs(pid, accept=True, timeout=0.8, prefer_buttons=("نعم", "موافق", "OK", "Yes"), main_hwnd=main_hwnd)
+            if msgs and any("not in edit or insert mode" in m.lower() for m in msgs):
+                raise SahlError(f"فشل حفظ تعديل الصنف في سهل: {msgs}")
+            return {
+                "updated": True,
+                "status": "synced",
+                "matchedKey": used_key,
+                "name": str(new_name or matched.get("اسم الصنف") or name).strip(),
+                "barcode": str(matched.get("باركود") or barcode).strip(),
+                "salePrice": float(sale_price) if sale_price is not None else None,
+                "inactive": (not bool(is_active)) if is_active is not None else None,
+                "dialogs": msgs,
+            }
+        finally:
+            self._clear_items_filter(items_form)
+            if used_inactive_view:
+                self._set_inactive_view(items_form, False)
+
+    def delete_item_in_sahl(
+        self,
+        pid: int,
+        main_hwnd: int,
+        *,
+        name: str = "",
+        barcode: str = "",
+        code: str = "",
+        barcodes: Optional[List[str]] = None,
+        fallback_deactivate: bool = True,
+    ) -> dict:
+        """
+        Safely deletes a unique matching item from TItemsForm via 'حذف' -> TPopupConfirmForm 'نعم'.
+        If Sahl refuses deletion (e.g. item linked to historical invoices), automatically falls back
+        to marking 'صنف غير نشط' so historical accounting stays intact.
+        """
+        self._ensure_ready_for_navigation(main_hwnd)
+        items_form = self.open_tab(main_hwnd, "items")
+        time.sleep(0.35)
+
+        def _find_card_btn(txt: str) -> Optional[int]:
+            return next(
+                (c for c in enum_children(items_form) if is_visible(c) and get_class(c) == "TsBitBtn" and get_text(c).strip() == txt),
+                None,
+            )
+
+        if _find_card_btn("تراجع"):
+            cancel_b = _find_card_btn("تراجع")
+            if cancel_b:
+                real_click(cancel_b)
+                time.sleep(0.3)
+
+        matched, used_key = self._find_unique_item_match(
+            items_form, barcode=barcode, code=code, name=name, barcodes=barcodes
+        )
+        used_inactive_view = False
+        if not matched:
+            self._clear_items_filter(items_form)
+            if self._set_inactive_view(items_form, True):
+                used_inactive_view = True
+                matched, used_key = self._find_unique_item_match(
+                    items_form, barcode=barcode, code=code, name=name, barcodes=barcodes
+                )
+        if not matched:
+            self._clear_items_filter(items_form)
+            if used_inactive_view:
+                self._set_inactive_view(items_form, False)
+            return {
+                "deleted": False,
+                "deactivated": False,
+                "status": "not_found",
+                "name": name or barcode or code,
+                "note": "الصنف غير موجود بالفعل في سهل.",
+            }
+
+        try:
+            self._focus_first_item_row(items_form)
+            del_btn = _find_card_btn("حذف")
+            if not del_btn:
+                raise SahlError("زر 'حذف' غير موجود في شاشة البضاعة.")
+            real_click(del_btn)
+
+            def _find_confirm() -> Optional[int]:
+                for w in enum_top_windows(pid=pid, visible_only=True):
+                    if w != main_hwnd and get_class(w) == "TPopupConfirmForm":
+                        return w
+                return None
+
+            if not wait_until(lambda: _find_confirm() is not None, timeout=3.0):
+                msgs = self.dismiss_dialogs(pid, accept=True, timeout=1.0, prefer_buttons=("موافق", "OK", "نعم"), main_hwnd=main_hwnd)
+                if fallback_deactivate:
+                    self._clear_items_filter(items_form)
+                    self.update_item_in_sahl(pid, main_hwnd, name=name, barcode=barcode, code=code, barcodes=barcodes, is_active=False)
+                    return {
+                        "deleted": False,
+                        "deactivated": True,
+                        "status": "synced",
+                        "matchedKey": used_key,
+                        "note": "سهل لم يفتح نافذة تأكيد الحذف؛ تم تعطيل الصنف (صنف غير نشط).",
+                        "dialogs": msgs,
+                    }
+                raise SahlError("لم تظهر نافذة تأكيد الحذف من سهل.")
+
+            popup = _find_confirm()
+            yes_btn = next(
+                (c for c in enum_children(popup) if is_visible(c) and get_class(c) == "TsBitBtn" and get_text(c).strip() == "نعم"),
+                None,
+            )
+            if not yes_btn:
+                raise SahlError("زر 'نعم' غير موجود داخل نافذة تأكيد الحذف.")
+            real_click(yes_btn)
+            time.sleep(0.8)
+
+            msgs = self.dismiss_dialogs(
+                pid,
+                accept=True,
+                timeout=1.4,
+                prefer_buttons=("موافق", "OK", "تراجع", "لا", "إغلاق"),
+                main_hwnd=main_hwnd,
+            )
+
+            # Verify item actually disappeared
+            remaining = self._filter_items_grid(items_form, used_key)
+            still_exact = [
+                r for r in remaining
+                if (barcode and str(r.get("باركود") or "").strip() == str(barcode).strip())
+                or (code and str(r.get("كود الصنف 1") or "").strip() == str(code).strip())
+                or (str(r.get("اسم الصنف") or "").strip() == str(matched.get("اسم الصنف") or "").strip())
+            ]
+            if not still_exact:
+                return {
+                    "deleted": True,
+                    "deactivated": False,
+                    "status": "synced",
+                    "matchedKey": used_key,
+                    "name": str(matched.get("اسم الصنف") or name).strip(),
+                    "barcode": str(matched.get("باركود") or barcode).strip(),
+                    "dialogs": msgs,
+                }
+
+            if fallback_deactivate:
+                self._clear_items_filter(items_form)
+                self.update_item_in_sahl(
+                    pid, main_hwnd, name=str(matched.get("اسم الصنف") or name), barcode=str(matched.get("باركود") or barcode), code=code, barcodes=barcodes, is_active=False
+                )
+                return {
+                    "deleted": False,
+                    "deactivated": True,
+                    "status": "synced",
+                    "matchedKey": used_key,
+                    "name": str(matched.get("اسم الصنف") or name).strip(),
+                    "note": f"تعذر الحذف النهائي (غالباً مرتبط بفواتير)؛ تم تحويله إلى «صنف غير نشط».",
+                    "dialogs": msgs,
+                }
+            raise SahlError(f"تعذر حذف الصنف من سهل: {msgs}")
+        finally:
+            self._clear_items_filter(items_form)
+            if used_inactive_view:
+                self._set_inactive_view(items_form, False)
+
     def close_invoice_tab(self, inv_form: int) -> None:
         close_btn = next(
             (b for b in enum_children(inv_form) if is_visible(b) and get_class(b) == "TsBitBtn" and get_text(b).strip() == "إغلاق"),

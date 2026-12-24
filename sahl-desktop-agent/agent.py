@@ -311,6 +311,10 @@ class AgentRuntime:
             wf_id = "stocktake_count"
         elif action_type == "create_item":
             wf_id = "create_sahl_item"
+        elif action_type == "update_item":
+            wf_id = "update_sahl_item"
+        elif action_type == "delete_item":
+            wf_id = "delete_sahl_item"
         elif source_tag == "inter_branch_transfer_out" and self.engine.get_workflow_by_id("transfer_out_wholesale"):
             wf_id = "transfer_out_wholesale"
         else:

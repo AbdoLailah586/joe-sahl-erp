@@ -724,6 +724,36 @@
       ]
     },
     {
+      "id": "update_sahl_item",
+      "name": "تعديل سعر أو بيانات صنف في سهل (Joe Store → سهل)",
+      "description": "يفتح شاشة البضاعة، يطابق الصنف بالباركود أو الكود أو الاسم، ويعدّل سعر البيع أو الاسم أو حالة التفعيل.",
+      "trigger": "update_item",
+      "enabled": true,
+      "steps": [
+        { "id": "ui-1", "tool": "ensure_sahl_running", "label": "التأكد من تشغيل سهل", "enabled": true, "params": { "waitSeconds": 20 } },
+        { "id": "ui-2", "tool": "click_trial_button", "label": "الضغط على «تجربة سهل» لو ظاهر", "enabled": true, "params": { "timeout": 10 } },
+        { "id": "ui-3", "tool": "login_sahl", "label": "الدخول من شاشة تسجيل الدخول", "enabled": true, "params": { "username": "مدير النظام" } },
+        { "id": "ui-4", "tool": "force_focus_sahl", "label": "رفع سهل فوق كل البرامج", "enabled": true, "params": { "makeTopmost": true } },
+        { "id": "ui-5", "tool": "update_item", "label": "تعديل سعر أو بيانات الصنف في بطاقة البضاعة", "enabled": true, "params": {} },
+        { "id": "ui-6", "tool": "send_server_ack", "label": "إرسال تأكيد التعديل (ACK)", "enabled": true, "params": {} }
+      ]
+    },
+    {
+      "id": "delete_sahl_item",
+      "name": "حذف صنف من سهل (Joe Store → سهل)",
+      "description": "يفتح شاشة البضاعة ويحذف الصنف المطابق بالضبط؛ لو سهل رفض الحذف يحوّله تلقائياً إلى صنف غير نشط.",
+      "trigger": "delete_item",
+      "enabled": true,
+      "steps": [
+        { "id": "di-1", "tool": "ensure_sahl_running", "label": "التأكد من تشغيل سهل", "enabled": true, "params": { "waitSeconds": 20 } },
+        { "id": "di-2", "tool": "click_trial_button", "label": "الضغط على «تجربة سهل» لو ظاهر", "enabled": true, "params": { "timeout": 10 } },
+        { "id": "di-3", "tool": "login_sahl", "label": "الدخول من شاشة تسجيل الدخول", "enabled": true, "params": { "username": "مدير النظام" } },
+        { "id": "di-4", "tool": "force_focus_sahl", "label": "رفع سهل فوق كل البرامج", "enabled": true, "params": { "makeTopmost": true } },
+        { "id": "di-5", "tool": "delete_item", "label": "حذف الصنف (أو تعطيله لو مرتبط بفواتير)", "enabled": true, "params": {} },
+        { "id": "di-6", "tool": "send_server_ack", "label": "إرسال تأكيد الحذف (ACK)", "enabled": true, "params": {} }
+      ]
+    },
+    {
       "id": "reverse_sahl_to_server",
       "name": "مزامنة عكسية (سهل → Joe Store)",
       "description": "يقرأ تغييرات البضاعة والفواتير والحسابات والخزينة من سهل ويرسلها لـ Joe Store بدون أي Loop.",

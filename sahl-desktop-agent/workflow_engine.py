@@ -130,6 +130,20 @@ TOOL_CATALOG: list[dict[str, Any]] = [
         "params": [],
     },
     {
+        "tool": "update_item",
+        "category": "التبويبات والحسابات",
+        "label": "تعديل سعر أو بيانات صنف في سهل",
+        "description": "يبحث عن الصنف المطابق بالضبط في شاشة البضاعة ويعدّل سعر البيع أو الاسم أو حالة غير نشط.",
+        "params": [],
+    },
+    {
+        "tool": "delete_item",
+        "category": "التبويبات والحسابات",
+        "label": "حذف صنف من سهل (أو تعطيله لو مرتبط بفواتير)",
+        "description": "يبحث عن الصنف المطابق بالضبط ويحذفه من سهل؛ لو سهل رفض الحذف يحوّله تلقائياً إلى صنف غير نشط.",
+        "params": [],
+    },
+    {
         "tool": "add_order_items",
         "category": "الفاتورة والأصناف",
         "label": "إضافة جميع أصناف الأوردر",
@@ -686,6 +700,56 @@ class WorkflowEngine:
                 else:
                     skipped_list.append(str(res.get("name") or ""))
             return f"جديد: {len(created_list)} | موجود مسبقاً: {len(skipped_list)}"
+
+        if tool == "update_item":
+            if not order or not (order.get("items") or []):
+                raise SahlError("لا توجد أصناف لتعديلها في سهل.")
+            pid, mh = self._ensure_handles(runtime)
+            updated_list = []
+            for line in order["items"]:
+                raw_price = line.get("unitPrice")
+                sale_price = float(raw_price) if raw_price is not None and float(raw_price) >= 0 else None
+                raw_active = line.get("isActive")
+                is_active = bool(raw_active) if raw_active is not None else None
+                new_name = str(line.get("newName") or "").strip()
+                res = self.controller.update_item_in_sahl(
+                    pid=pid,
+                    main_hwnd=mh,
+                    name=str(line.get("oldName") or line.get("name") or "").strip(),
+                    barcode=str(line.get("barcode") or "").strip(),
+                    code=str(line.get("code") or "").strip(),
+                    barcodes=line.get("barcodes") or [],
+                    new_name=new_name,
+                    sale_price=sale_price,
+                    is_active=is_active,
+                )
+                updated_list.append(str(res.get("name") or ""))
+            return f"تم تعديل {len(updated_list)} صنف في سهل: {', '.join(updated_list)}"
+
+        if tool == "delete_item":
+            if not order or not (order.get("items") or []):
+                raise SahlError("لا توجد أصناف لحذفها من سهل.")
+            pid, mh = self._ensure_handles(runtime)
+            del_cnt = 0
+            deact_cnt = 0
+            miss_cnt = 0
+            for line in order["items"]:
+                res = self.controller.delete_item_in_sahl(
+                    pid=pid,
+                    main_hwnd=mh,
+                    name=str(line.get("name") or "").strip(),
+                    barcode=str(line.get("barcode") or "").strip(),
+                    code=str(line.get("code") or "").strip(),
+                    barcodes=line.get("barcodes") or [],
+                    fallback_deactivate=True,
+                )
+                if res.get("deleted"):
+                    del_cnt += 1
+                elif res.get("deactivated"):
+                    deact_cnt += 1
+                else:
+                    miss_cnt += 1
+            return f"محذوف: {del_cnt} | غير نشط (مرتبط بفواتير): {deact_cnt} | غير موجود: {miss_cnt}"
 
         if tool == "add_order_items":
             if not order or not (order.get("items") or []):
